@@ -1,0 +1,7 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Liquid lab</title><canvas id="c" width="64" height="64"></canvas>
+<script type="module">
+import { Gpu } from '../../src/liquid/gl.js'; import { Liquid, GRIDS, HALF } from '../../src/liquid/solver.js'; import { Drink } from '../../src/liquid/drink.js'; import { gridGain } from '../../src/render/optics.js'; import * as cup from '../../src/physics/cup.js'; import { TESTS } from './tests.js';
+const gl = document.getElementById('c').getContext('webgl2', { antialias: false, powerPreference: 'high-performance' });
+window.make = (o = {}) => { window.gpu?.dispose(); window.gpu = new Gpu(gl); const q = GRIDS[o.grid || 'high']; return window.sim = new Liquid(window.gpu, { ...q, cup: { R: cup.CUP.R, RIM_R: cup.CUP.RIM_R, INNER_H: cup.CUP.INNER_H, depth: cup.CUP.DEPTH, floorY: cup.CUP.FLOOR_Y, innerRadius: cup.innerRadius }, ...o, liquid: cup.LIQUIDS[o.liquid || 'coffee'] }); };
+window.pourDrink = (o = {}) => { window.gpu?.dispose(); const d = window.drink = new Drink(gl, { tier: o.grid || 'high', ...o, liquid: cup.LIQUIDS[o.liquid || 'coffee'] }); window.gpu = d.g; window.sim = d.flow; return d; }; window.HALF = HALF; window.CUPS = cup; window.gridGain = gridGain; window.TESTS = TESTS; window.gl = gl; window.ready = true;
+</script>

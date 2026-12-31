@@ -21,13 +21,16 @@ Resized, recoloured and recompressed by `tools/prep-assets.py`.
 
 ## Methods from published work (formulas only, own code)
 
-- Boussinesq approximation, Chebyshev semi-iteration, MacCormack advection
+- Ghost-fluid pressure at a free surface (Gibou, Fedkiw and others), geometric multigrid with Chebyshev smoothing, Boussinesq buoyancy, MacCormack advection
+- Gravity-capillary waves and their damping (Lamb, Hydrodynamics)
+- Flux-limited diffusion (Levermore and Pomraning 1981) for light in cloudy drinks
 - Rayleigh-Plateau breakup of a jet; Minnaert's pitch of a bubble (1933)
-- Kubelka-Munk mixing for the colour of cream in coffee
+- Floating grains that pull together through the dents they make (Vella and Mahadevan 2005)
+- Coffee absorption: Yeager and others 2022. Cream: scattering by fat content after Aernouts and others 2015 and Frisvad and others 2007, absorption after Jensen and others 2001. Cocoa: Narasimhan and others 2006, darkened. Tea and honey: our estimates, tied to published absorbances
 - Ground-truth ambient occlusion and interleaved gradient noise (Jimenez and others)
 - Percentage-closer soft shadows (Fernando)
 - AgX tone mapping (Troy Sobotka): `art-src/blender/tone.py` samples the view in Blender and `tools/fit-tone.py` fits our own curve to those samples
 
 ## Made for this demo
 
-All 3D shapes (`art-src/blender/build_scene.py`), baked light, glass caustics (`tools/photons.mjs`), the printed mark, sounds (synthesised in `src/audio.js`) and interface icons.
+All 3D shapes (`art-src/blender/build_scene.py`), baked light, the light that reaches the drink in the cup (a formula fitted to our own Cycles render), glass caustics (`tools/photons.mjs`), the trees and sky outside the window (a formula in `src/render/room.js`), the printed mark, the table of drop impacts (`tools/drop/`), sounds (synthesised in `src/audio.js`) and interface icons.

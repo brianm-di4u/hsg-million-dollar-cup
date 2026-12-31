@@ -2,7 +2,7 @@ import { App } from '../../src/app.js'; import range from '../../art/lm.json';
 const A = Object.fromEntries(['room', 'room-small', 'walnut-color', 'walnut-detail', 'linen-color', 'linen-detail', 'lm-table', 'lm-table-jug', 'lm-objects', 'photons', 'mark'].map((k) => [k, '/art/' + k + '.webp'])); A.scene = '/art/scene.bin'; A.range = range;
 const app = window.app = new App(document.getElementById('c'), A); app.load(new URLSearchParams(location.search).get('q') || 'high').then(() => { app.orbit.drift = 0; window.ready = true; }).catch((e) => { console.error(e.stack); window.ready = 'fail'; });
 /** Runs n frames of simulated time, drawing only the last few. */
-window.play = (n, fn) => { const s = app.stage; for (let i = 0; i < n; i++) { fn?.(i); s.sim.step(); s.time += 1 / 60; } s.sim.surface.update(); }; window.draw = (k = 3) => { for (let i = 0; i < k; i++) app.tick(1e-4); };
+window.play = (n, fn) => { const s = app.stage; for (let i = 0; i < n; i++) { fn?.(i); s.sim.step(); s.time += 1 / 60; } }; window.draw = (k = 3) => { for (let i = 0; i < k; i++) app.tick(1e-4); };
 /** Ready-made moments, reached by running the simulation, for review pictures and the website. */
 const spin = (r, w) => (i) => { const a = i / 60 * w, k = Math.min(1, i / 30); app.sim.stirTo(r * k * Math.cos(a), r * k * Math.sin(a)); };
 const eye = window.eye = (e, at, f = 8) => { const o = app.orbit, d = e.map((v, i) => v - at[i]), r = Math.hypot(...d); o.goal = { r, yaw: Math.atan2(d[0], d[2]), pitch: Math.asin(d[1] / r), at: [...at], fstop: f }; o.now = structuredClone(o.goal); o.apply(); };

@@ -1,4 +1,4 @@
-// The cream stream and everything that flies: a falling jet, its break-up into drops, splashes and bubbles.
+// The cream stream and everything that flies: a falling jet, its break-up into drops, and bubbles.
 import { G, CUP, LIQUID_Y } from './cup.js';
 
 /** Radius of a falling stream: it speeds up, so it must thin (flow rate stays constant). */
@@ -14,20 +14,13 @@ export function jetPath(lip, v, r0, n, yEnd, out) {
     out[i * 4] = lip[0] + v[0] * t; out[i * 4 + 1] = lip[1] + vy * t - 0.5 * G * t * t; out[i * 4 + 2] = lip[2] + v[2] * t;
     out[i * 4 + 3] = r0 * Math.sqrt(sp0 / sp);
   }
-  return { time: tEnd, speed: Math.hypot(v[0], vy - G * tEnd, v[2]), vy: vy - G * tEnd };
+  return { time: tEnd, across: Math.hypot(v[0], v[2]) * tEnd, speed: Math.hypot(v[0], vy - G * tEnd, v[2]), vy: vy - G * tEnd };
 }
 
 /** Droplets are plain ballistic points with air drag. */
 export class Droplets {
   constructor(max = 160) { this.max = max; this.n = 0; this.d = new Float32Array(max * 8); } // x y z r, vx vy vz, kind (0 coffee .. 1 cream)
   add(x, y, z, r, vx, vy, vz, kind) { if (this.n >= this.max) return; this.d.set([x, y, z, r, vx, vy, vz, kind], this.n++ * 8); }
-  /** Splash of a drop or stream that lands with speed v: the Weber number decides whether anything flies. */
-  splash(x, z, r, v, rho, sigma, kind, rnd) {
-    const We = rho * v * v * 2 * r / sigma; if (We < 90) return 0;
-    const n = Math.min(9, Math.floor((We - 70) / 45 * (0.5 + rnd())));
-    for (let i = 0; i < n; i++) { const a = rnd() * 6.2832, up = v * (0.25 + 0.4 * rnd()), out = v * (0.08 + 0.2 * rnd()); this.add(x + Math.cos(a) * r, LIQUID_Y + 0.001, z + Math.sin(a) * r, r * (0.14 + 0.2 * rnd()), Math.cos(a) * out, up, Math.sin(a) * out, kind); }
-    return n;
-  }
   /** onLand(x, z, r, vy, kind, where) with where = 'cup' | 'table'. */
   step(dt, onLand) {
     const d = this.d; let w = 0;

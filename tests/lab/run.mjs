@@ -1,0 +1,9 @@
+// Runs lab tests on the real GPU: node tests/lab/run.mjs rest solve slosh:grid=low ...
+import fs from 'node:fs'; import path from 'node:path';
+import { serve, open } from '../../tools/page.mjs';
+const s = await serve(), { browser, page, logs } = await open(s.url + 'tests/lab/index.html', { width: 300, height: 200 });
+try {
+  await page.waitForFunction(() => window.ready, null, { timeout: 15000 }).catch(() => { throw new Error('page: ' + logs.join('\n')); });
+  for (const a of process.argv.slice(2)) { const [name, ...r] = a.split(':'), o = Object.fromEntries(r.map((q) => { const [k, v] = q.split('='); return [k, v === '' || isNaN(+v) ? v : +v]; })); const t = performance.now(); try { const x = await page.evaluate(([n, o]) => window.TESTS[n](o), [name, o]); if (x.pics) { x.pics = [await page.evaluate(async (a) => { const im = await Promise.all(a.map((u) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.src = u; }))), c = document.createElement('canvas'); c.width = im[0].width; c.height = im.reduce((s, i) => s + i.height + 4, 0); const g = c.getContext('2d'); let y = 0; for (const i of im) { g.drawImage(i, 0, y); y += i.height + 4; } return c.toDataURL('image/png'); }, x.pics)]; const dir = path.join(process.env.OUT || 'screenshots', 'lab'); fs.mkdirSync(dir, { recursive: true }); x.pics = x.pics.map((p, i) => { const f = path.join(dir, (o.as || a.replace(/[^\w.=-]/g, '_')) + '.png'); fs.writeFileSync(f, Buffer.from(p.split(',')[1], 'base64')); return path.basename(f); }); } console.log(a, `(${((performance.now() - t) / 1000).toFixed(1)} s)`, JSON.stringify(x, null, 1).replace(/\n\s*/g, ' ')); } catch (e) { console.log(a, 'FAILED', e.message.slice(0, 1500)); } }
+  if (logs.length) console.log(logs.slice(0, 6).join('\n'));
+} finally { await browser.close(); s.close(); }

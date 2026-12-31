@@ -12,7 +12,7 @@ npm run build     # writes index.html, assets/ and vendor/
 npm test          # build, physics tests, browser tests
 ```
 
-`npm start` serves it at http://127.0.0.1:8765/. It makes no requests to other sites. It needs WebGL 2.
+`npm start` serves it at http://127.0.0.1:8765/. It makes no requests to other sites. It needs WebGL 2 with float render targets, which nearly every phone and computer that runs WebGL 2 has.
 
 Edit `src/` and `art/`, never the built files.
 
@@ -20,23 +20,26 @@ Edit `src/` and `art/`, never the built files.
 
 | Part | Method | Where |
 |---|---|---|
-| Drink in depth | 3D incompressible Navier-Stokes with buoyancy (Boussinesq) on a staggered grid: MacCormack advection, Chebyshev-accelerated pressure solve, implicit viscosity for honey | `src/physics/volume3d.js` |
-| Surface currents | 2D flow at higher resolution, tied to the top of the 3D volume; carries the cream film, foam and cocoa | `src/physics/surface2d.js` |
-| Waves and sloshing | Exact modes of a round basin (Bessel functions) with gravity, surface tension and damping | `src/physics/surface-modes.js`, `surface-gpu.js` |
-| Pouring | A falling jet that thins, necks and breaks into drops by the Rayleigh-Plateau rule | `src/physics/pour.js` |
+| Flow and surface | One 3D incompressible Navier-Stokes solve with a free surface: staggered grid in the true shape of the cup, one height per column, gravity, surface tension and contact line inside the pressure solve, geometric multigrid, implicit viscosity for honey | `src/liquid/solver.js` |
+| Waves the grid cannot carry exactly | A filter, fitted per liquid, that corrects the speed and fading of short ripples to the exact dispersion relation | `src/liquid/waves.js` |
+| Drops | Crater, collar, jet and its bead come from a table of exact drop impacts, computed with the Rust solver in `tools/drop/`, and push on the flow with their true volume | `src/liquid/drop-table.js` |
+| Cream and tea | A finer 3D dye grid carried by the flow with a sharpening step; cream has weight, heat has buoyancy, tea leaves float, soak, sink and gather in the middle while their colour seeps out | `src/liquid/drink.js` |
+| Cocoa | Fine powder rides the top. Dry clumps drift, hang together in rafts, tear apart when stirred, get wet and go under as small brown clouds | `src/physics/cocoa.js` |
+| Whatever floats | Bubbles pull the surface up around them, dry clumps and leaves press it down | `src/liquid/drink.js` |
+| Pouring | A falling jet that thins, necks and breaks into drops by the Rayleigh-Plateau rule; it carries its momentum and volume into the drink, so the level rises | `src/physics/pour.js` |
 | Cooling | Lumped heat loss, which drives the steam and the cream's buoyancy | `src/physics/heat.js` |
 
-Approximations worth knowing: the surface and the volume are linked models, not one free-surface solver. The liquid level stays put when you pour cream. Splash droplets are ballistic particles.
+Approximations worth knowing: the top is one height per column, so it cannot fold over. Where a wave gets steeper than water can hold, it slides down and its motion turns into turbulence that dies away, as a breaking wave does. The liquid never moves faster than 1.6 m/s. The stream, flying drops and bubbles are shapes of their own that trade volume and momentum with the flow. The cup is about 100 cells wide, so the finest eddies are missing.
 
-`tests-node/` checks slosh frequency, ripple speed, vortex dip and the pour against theory. `tests/bench/volume.mjs` measures the 3D solver on a GPU. `tests/bench/endurance.mjs` stirs hard for ten simulated minutes and then times every quality level. `tests/bench/pairs.mjs` draws each effect on and off.
+`tests-node/` checks the wave filter on every grid, the drop table, the colours and the pour. `tests/lab/run.mjs` measures the solver on a GPU against theory: slosh frequency, ripple speed and fading, the dish of a spinning drink, the bulge behind the rod, a drop, honey and the light inside a cloudy drink. `tests/lab/film.mjs` films the built page. `tests/bench/endurance.mjs` stirs hard for ten simulated minutes and then times every quality level. `tests/bench/pairs.mjs` draws each effect on and off.
 
-Phones and laptops run the lighter levels, at uneven speed, on chips whose shader maths may be slightly less exact. `tests/bench/weak.mjs` imitates that on a desktop: slow frames, missing float targets and inexact division. `tests/bench/android.mjs <avd name>` plays the demo by touch in Chrome on an Android emulator. Neither replaces trying a real device.
+Phones and laptops run the lighter levels, at uneven speed, on chips whose shader maths may be slightly less exact. `tests/bench/weak.mjs` imitates that on a desktop: slow frames, no smoothing of 32-bit textures and inexact division. `tests/bench/android.mjs <avd name>` plays the demo by touch in Chrome on an Android emulator and prints what one step and one picture cost. The emulator's own frame rate wanders whatever the page does, so compare costs, not frame rates. Neither replaces trying a real device.
 
 ## Rendering
 
-three.js on WebGL 2. The room is one CC0 photograph used for light, reflections and background. Indirect light is baked in Blender Cycles; sun, shadows, liquid and glass are live. The Effects panel switches each technique on and off.
+three.js on WebGL 2. Light in the drink is worked out in four bands of colour from measured absorption and scattering (`src/render/optics.js`), marched through the dye grid, and spread by a small diffusion solve whose result is corrected to match the closed formula for deep, even mixtures. The room is one CC0 photograph used for light, reflections and background. Behind the window's panes, a tree, a hedge and a brighter patch of sky are painted by a formula (`src/render/room.js`), because the photograph is blown out there and every ripple mirrors it. Reflections in the drink are blurred the way the camera's lens would blur them. The glass cup stands in front of a white card that only its near side sees, as in a product photograph. Indirect light is baked in Blender Cycles; sun, shadows, liquid and glass are live. The Effects panel switches each technique on and off.
 
-Quality levels are in `src/render/quality.js`. Auto starts from a guess and steps down if frames run slow. The drink carries over when the level changes, and it keeps time down to about 7 frames a second.
+Quality levels are in `src/render/quality.js`. Auto starts from a guess and steps down if frames run slow. The drink carries over when the level changes, and it keeps time down to about 7 frames a second on the lighter levels and 10 on the heavier ones (`src/pace.js`). On screens faster than 60 Hz the demo still draws about 60 pictures a second, because the liquid moves 60 times a second.
 
 ## Art pipeline
 

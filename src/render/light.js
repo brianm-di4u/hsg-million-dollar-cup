@@ -9,6 +9,12 @@ export const SUN_Y = new THREE.Vector3().crossVectors(SUN_X, SUN_DIR); if (SUN_Y
 export const SUN_COLOR = new THREE.Vector3(...S.color).multiplyScalar(S.irradiance);
 const f = (x) => { const s = String(+(+x).toFixed(6)); return /[.e]/.test(s) ? s : s + '.0'; }, v3 = (v) => `vec3(${f(v.x)}, ${f(v.y)}, ${f(v.z)})`;
 
+/** The window the sun shines through, as seen from the cup in direction d: x the panes, y the frame around and between them. It is 1.7 m away. */
+export const WINDOW_GLSL = /* glsl */`vec2 windowSeen(vec3 d) {
+  float k = dot(d, ${v3(SUN_DIR)}); if (k < 0.3) return vec2(0.0); vec2 q = vec2(dot(d, ${v3(SUN_X)}), dot(d, ${v3(SUN_Y)})) * 1.7 / k; const float b = 0.004, f = 0.055;
+  vec2 lo = vec2(${f(W.s[0])}, ${f(W.t[0])}), hi = vec2(${f(W.s[1])}, ${f(W.t[1])}), i = smoothstep(lo - b, lo + b, q) * (1.0 - smoothstep(hi - b, hi + b, q)), o = smoothstep(lo - f - b, lo - f + b, q) * (1.0 - smoothstep(hi + f - b, hi + f + b, q)); float a = i.x * i.y;
+  ${W.bars.map((c) => `a *= smoothstep(${f(W.half)} - b, ${f(W.half)} + b, abs(q.x - ${f(c)}));`).join(' ')} ${W.rails.map((c) => `a *= smoothstep(${f(W.half)} - b, ${f(W.half)} + b, abs(q.y - ${f(c)}));`).join(' ')} return vec2(a, o.x * o.y); }`;
+
 /** GLSL shared by every lit surface. sunAt(p, n) is the share of the sun that reaches a point, with a soft edge that widens with distance. */
 export const SUN_GLSL = /* glsl */`
 const vec3 SUN_DIR = ${v3(SUN_DIR)}; const vec3 SUN_X = ${v3(SUN_X)}; const vec3 SUN_Y = ${v3(SUN_Y)}; const vec3 SUN_E = ${v3(SUN_COLOR)};
@@ -34,7 +40,7 @@ float softShadow(vec3 p, vec3 n, float phi) {
   float sum = 0.0, cnt = 0.0, look = uShadowSet.y * 0.32;
   for (float i = 0.0; i < 12.0; i++) { float d = textureLod(uShadowMap, q.xy + spiral(i, 12.0, phi) * look * k, 0.0).x - q.z; if (d > bias) { sum += d; cnt++; } }
   if (cnt < 0.5) return 1.0;
-  float w = max(uShadowSet.y * sum / cnt, uShadowSpan.w * 1.1), lit = 0.0;
+  float w = max(uShadowSet.y * sum / cnt, uShadowSpan.w * 2.0), lit = 0.0;
   for (float i = 0.0; i < taps; i++) { vec2 o = spiral(i, taps, phi) * w; lit += 1.0 - smoothstep(0.0, uShadowSpan.w * 1.5 + w * 0.25, textureLod(uShadowMap, q.xy + o * k, 0.0).x - q.z - bias - length(o) * 0.9); }
   return lit / taps;
 }

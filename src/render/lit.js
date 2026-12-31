@@ -23,7 +23,8 @@ vec3 tableLight(vec3 p) { // light arriving on the table at p, baked; the parked
   vec2 q = vec2((p.x - (${fl(X[0])})) / ${fl(X[1] - X[0])}, (p.z - (${fl(Z[0])})) / ${fl(Z[1] - Z[0])}); q = clamp(q, 0.004, 0.996);
   vec3 a = texture2D(uLmTable, q).rgb, b = texture2D(uLmJug, q).rgb; return 3.14159265 * mix(a * a * uLmRange.x, b * b * uLmRange.y, SELF_JUG > 0 ? 0.0 : uJugDown);
 }
-vec3 bounceFromCup(vec3 p, vec3 n) { // color thrown back by the lit surface of the drink
+vec3 bounceFromCup(vec3 p, vec3 n) { // color thrown back by the lit surface of the drink. The cup's own wall works it out for itself
+  if (length(p.xz) < ${(CUP.RIM_R + 0.0002).toFixed(4)}) return vec3(0.0);
   vec3 d = vec3(0.0, ${LIQUID_Y.toFixed(4)}, 0.0) - p; float l = length(d); float k = max(0.0, dot(n, d / l)) * max(0.0, p.y - ${(LIQUID_Y - 0.002).toFixed(4)}) / l; return uBounce.rgb * k * ${(CUP.R * CUP.R).toFixed(6)} / (l * l + ${(CUP.R * CUP.R).toFixed(6)}) * 3.14159265;
 }`;
 
@@ -36,7 +37,7 @@ vec3 sway(vec3 w, float k, float t) {
   return g * k * vec3(a.x, 0.0, a.y) + k * g * smoothstep(0.0, 0.03, h) * 0.0009 * vec3(sin(t * 5.1 + w.z * 90.0), sin(t * 6.3 + w.x * 80.0), cos(t * 4.7 + w.y * 95.0));
 }`;
 export function makeShared(room, shadow, tex) {
-  return { ...shadow.uniforms, uSH: { value: room.sh }, uRoom: { value: room.texture }, uLmTable: { value: tex.lmTable }, uLmJug: { value: tex.lmJug }, uLmObj: { value: tex.lmObjects }, uLmRange: { value: new THREE.Vector4(tex.range.lm_table, tex.range.lm_table_jug, tex.range.lm_objects, 0) },
+  return { ...shadow.uniforms, uSH: { value: room.sh }, uCupSky: { value: new THREE.Vector3(1, 1, 1) }, uRoom: { value: room.texture }, uLmTable: { value: tex.lmTable }, uLmJug: { value: tex.lmJug }, uLmObj: { value: tex.lmObjects }, uLmRange: { value: new THREE.Vector4(tex.range.lm_table, tex.range.lm_table_jug, tex.range.lm_objects, 0) },
     uGI: { value: 1 }, uJugDown: { value: 1 }, uBounce: { value: new THREE.Vector4(0, 0, 0, 0) }, uTime: { value: 0 }, uWind: { value: 1 }, uRim: { value: 1 }, uSSS: { value: 1 }, uNormals: { value: 1 }, uDecals: { value: 1 }, uCaustics: { value: 1 }, uProc: { value: 1 }, uTexel: { value: new THREE.Vector2(1, 1) }, uVP: { value: new THREE.Matrix4() }, uCandle: { value: new THREE.Vector4(0, 0, 0, 0) } };
 }
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunV * sunTint;');

@@ -17,13 +17,21 @@ export function innerRadius(y) {
   const t = Math.min(1, Math.max(0, y / CUP.INNER_H));
   return CUP.RIM_R * Math.pow(Math.max(0, 1 - Math.pow(1 - t, CUP.N)), 1 / CUP.M);
 }
+/** What the cup holds at rest, in ml. */
+export const CUP_ML = (() => { let v = 0; const n = 2000; for (let i = 0; i < n; i++) v += innerRadius((i + 0.5) / n * CUP.DEPTH) ** 2; return v * Math.PI * CUP.DEPTH / n * 1e6; })();
 /** Half width of the square that every surface and volume texture covers. */
 export const BOX = CUP.RIM_R;
 export const PROFILE_GLSL = /* glsl */`
 float cupInnerRadius(float y) {
   float t = clamp(y / ${CUP.INNER_H.toFixed(5)}, 0.0, 1.0);
-  return ${CUP.RIM_R.toFixed(5)} * pow(max(0.0, 1.0 - pow(1.0 - t, ${CUP.N.toFixed(2)})), ${(1 / CUP.M).toFixed(6)});
+  return ${CUP.RIM_R.toFixed(5)} * pow(max(1e-7, 1.0 - ${CUP.N === 3 ? '(1.0 - t) * (1.0 - t) * (1.0 - t)' : `pow(max(1e-7, 1.0 - t), ${CUP.N.toFixed(2)})`}), ${(1 / CUP.M).toFixed(6)});
 }`;
+
+export const CUP_GLSL = /* glsl */`
+#define R_CUP ${CUP.R.toFixed(5)}
+#define H_CUP ${CUP.DEPTH.toFixed(5)}
+#define BOX ${CUP.RIM_R.toFixed(5)}
+${PROFILE_GLSL}`;
 
 /** Physical properties at working temperature. Sources are listed in SAMPLES.md. */
 export const LIQUIDS = Object.freeze({
