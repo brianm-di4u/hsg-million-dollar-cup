@@ -1,0 +1,51 @@
+# Builds the demo, checks that the committed build matches its sources, then runs the physics and browser tests.
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            shared/test-harness/package-lock.json
+      - name: Install
+        run: |
+          npm ci
+          cd shared/test-harness
+          npm ci
+          npx playwright install --with-deps chromium
+      - name: Committed build matches its sources
+        run: node tools/build.mjs --check
+      - name: Physics tests
+        run: npm run test:node
+      - name: Browser tests (software rendering, Low)
+        run: npm run test:browser
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: screenshots
+          path: screenshots/test
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,6 @@
+node_modules/
+screenshots/
+*.out.js
+*.blend1
+art-src/**/cache/
+.DS_Store

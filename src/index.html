@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Million-Dollar Cup</title>
+<meta name="description" content="A photoreal cup of coffee you can stir and pour into, driven by live fluid physics in your browser.">
+<meta name="theme-color" content="#1c120b">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23efe6d6'/%3E%3Ccircle cx='16' cy='16' r='10.5' fill='%23391b0b'/%3E%3Cpath d='M16 9a7 7 0 1 1-6.3 4' fill='none' stroke='%23efe6d6' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" role="application" aria-label="Coffee cup on a sunlit table. Drag on the drink to use the chosen tool, or drag elsewhere to turn the view. Arrow keys turn the view, plus and minus zoom, and Space uses the tool."></canvas>
+<div id="shade" aria-hidden="true"></div>
+<header id="top">
+  <div id="brand"><h1>Million-Dollar Cup</h1><p id="hint" role="status"></p></div>
+  <div class="row" id="corner">
+    <button class="chip" id="b-fx" aria-expanded="false" aria-controls="fx">Effects</button>
+    <button class="chip" id="b-set" aria-expanded="false" aria-controls="set">Drink and view</button>
+    <button class="chip" id="b-photo">Photo</button>
+  </div>
+</header>
+<nav id="dock" aria-label="Tools">
+  <div class="tools" role="radiogroup" aria-label="Tool">
+    <button role="radio" data-tool="stir"><svg viewBox="0 0 24 24"><path d="M15.5 3 11 14"/><path d="M4 13c0 4.5 3.6 7 8 7s8-2.500 8-7"/><path d="M7 14.500c1.500-1.500 3-1.500 4.500 0s3.500 1.500 5.500-.5"/></svg><span>Stir</span></button>
+    <button role="radio" data-tool="pour"><svg viewBox="0 0 24 24"><path d="M8.500 4.500H16l3.500-1-1.700 4.200c1.500 2.300 2.200 4.500 2.200 7 0 3-1.200 5.300-2.800 5.300H9.800C8.200 20 7 17.700 7 14.700c0-2.500.7-4.700 1.900-6.700z"/><path d="M8 9.200C5.300 7.600 3 9.600 3.300 12.300c.3 2.400 2 3.700 3.900 3.900"/></svg><span id="t-pour">Cream</span></button>
+    <button role="radio" data-tool="cocoa"><svg viewBox="0 0 24 24"><path d="M7 4h10l-1.500 7h-7z"/><path d="M9 14v.01M12 15.500v.01M15 14v.01M10.500 18v.01M13.500 19v.01M8 19.500v.01M16 18v.01"/></svg><span>Cocoa</span></button>
+    <button role="radio" data-tool="tea"><svg viewBox="0 0 24 24"><path d="M5 19c0-8 5-13 14-14 0 9-5 14-13 13"/><path d="M5 19c3-5 6-8 10-10"/></svg><span>Tea</span></button>
+    <button role="radio" data-tool="tap"><svg viewBox="0 0 24 24"><path d="M12 3c2.500 3.500 4 5.500 4 7.500a4 4 0 0 1-8 0C8 8.500 9.500 6.500 12 3z"/><path d="M4 19c2.500-1.700 5.300-1.700 8 0s5.500 1.700 8 0"/></svg><span>One drop</span></button>
+  </div>
+  <div class="acts"><button class="chip" id="b-nudge" title="Knock the cup so the drink sloshes">Nudge cup</button><button class="chip" id="b-fresh" title="Empty the cup and start again">Fresh cup</button></div>
+</nav>
+<aside id="set" class="panel" aria-label="Drink and view" hidden>
+  <h2>Drink and view</h2>
+  <fieldset><legend>Drink</legend><div class="seg" id="s-liquid"><button data-v="coffee">Coffee</button><button data-v="water">Water</button><button data-v="honey">Honey</button><button data-v="cream">Cream</button></div></fieldset>
+  <fieldset><legend>Temperature <output id="temp"></output></legend><div class="seg" id="s-heat"><button data-v="hot">Hot</button><button data-v="chilled">Chilled</button></div></fieldset>
+  <fieldset><legend>Cup</legend><div class="seg" id="s-cup"><button data-v="ceramic">Stoneware</button><button data-v="glass">Glass</button></div></fieldset>
+  <fieldset><legend>Camera</legend><div class="seg" id="s-view"><button data-v="hero">Table</button><button data-v="top">Above</button><button data-v="close">Close</button><button data-v="side">Side</button><button data-v="room">Room</button></div></fieldset>
+  <fieldset><legend>Quality <output id="fps"></output></legend><div class="seg" id="s-q"><button data-v="auto">Auto</button><button data-v="low">Low</button><button data-v="medium">Medium</button><button data-v="high">High</button><button data-v="ultra">Ultra</button></div></fieldset>
+  <label class="sw"><input type="checkbox" id="c-sound"><span>Sound</span></label>
+  <label class="sw"><input type="checkbox" id="c-flow"><span>Show the swirl <small>Blue and amber mark which way the surface spins</small></span></label>
+</aside>
+<aside id="fx" class="panel" aria-label="Effects" hidden>
+  <h2>Effects</h2><p>Switch each technique off to see what it adds.</p><div id="fxlist"></div>
+  <div class="row"><button class="chip" id="fx-all">All on</button><button class="chip" id="fx-none">All off</button></div>
+</aside>
+<div id="photo" hidden><button class="chip" id="p-save">Save picture</button><button class="chip" id="p-hide">Back</button></div>
+<div id="load"><div><h2>Million-Dollar Cup</h2><p id="msg">Pouring the coffee</p><progress id="bar" max="1" value="0" aria-label="Loading"></progress><button id="go" hidden>Start stirring</button></div></div>
+<div id="say" class="sr" aria-live="polite"></div>
+<noscript><p style="padding:2rem;color:#fff">This demo needs JavaScript.</p></noscript>
+<script type="module" src="/*MAIN*/"></script>
+</body>
+</html>
