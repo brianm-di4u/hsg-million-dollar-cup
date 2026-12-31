@@ -1,4 +1,5 @@
 # Builds the demo, checks that the committed build matches its sources, then runs the physics and browser tests.
+# The browser tests draw in software, which is slow, so each one gets a machine of its own.
 name: test
 
 on:
@@ -15,9 +16,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            shared/test-harness/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Committed build matches its sources
+        run: node tools/build.mjs --check
+      - name: Physics tests
+        run: npm run test:node
+
+  browser:
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [start, physics, drops, drinks, effects, input, touch, "rough,nowebgl"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -35,17 +61,13 @@ jobs:
           cd shared/test-harness
           npm ci
           npx playwright install --with-deps chromium
-      - name: Committed build matches its sources
-        run: node tools/build.mjs --check
-      - name: Physics tests
-        run: npm run test:node
       - name: Browser tests (software rendering, Low)
-        run: npm run test:browser
+        run: node tests/run.mjs --only ${{ matrix.checks }}
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: screenshots
+          name: screenshots-${{ strategy.job-index }}
           path: screenshots/test
           retention-days: 7
           if-no-files-found: ignore
