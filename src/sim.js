@@ -20,7 +20,7 @@ export const FILM = { coffee: 0.75, water: 0.25, honey: 1, cream: 0.95 };
 
 export class Sim {
   constructor(renderer, q) {
-    this.renderer = renderer; this.liquid = 'coffee'; this.heat = new Heat(); this.rnd = Math.random; this.clock = 0; this.acc = 0; this.frame = 0; this.events = [];
+    this.renderer = renderer; this.liquid = 'coffee'; this.heat = new Heat(); this.rnd = Math.random; this.clock = 0; this.acc = 0; this.pace = 1 / 60; this.frame = 0; this.events = [];
     this.modes = new SurfaceModes({ R, H: CUP.DEPTH, liquid: LIQUIDS.coffee, film: FILM.coffee, kRMax: q.waves }); this.surface = new SurfaceMap(renderer, this.modes, q.surface);
     this.volume = new VolumeSolver(renderer, { grid: q.grid, dye: q.dye, iterations: q.sweeps }); this.flow = new SurfaceFlow(renderer, this.volume, { size: q.flow, film: q.film, iterations: q.sweeps });
     this.drops = new Droplets(160); this.bubbles = new Bubbles(260); this.spots = Array.from({ length: 12 }, () => ({ x: 0, z: 0, r: 0, a: 0, kind: 1 })); this.spot = 0;
@@ -28,6 +28,11 @@ export class Sim {
     this.path = new Float32Array(64 * 4); this.nudge = { x: 0, z: 0, vx: 0, vz: 0 }; this.creamMl = 0; this.wet = 0; this.confine = 0; this.pourKind = 'cream'; this.setLiquid('coffee');
   }
   setLiquid(name) { this.liquid = name; this.pourKind = name === 'cream' ? 'espresso' : 'cream'; this.props = LIQUIDS[name]; this.modes.film = FILM[name]; this.modes.setLiquid(this.props); this.reset(); }
+  /** Carries a running drink over from another quality level: motion, waves, cream, leaves, the jug in mid-pour, all of it. */
+  adopt(old) {
+    for (const k of ['liquid', 'pourKind', 'props', 'heat', 'clock', 'acc', 'pace', 'frame', 'events', 'drops', 'bubbles', 'spots', 'spot', 'rod', 'rebound', 'jug', 'path', 'jet', 'nudge', 'creamMl', 'brew', 'wet', 'confine', 'leaves', 'foam', 'tilt', 'yaw', 'fill', 'breakup', 'each']) this[k] = old[k];
+    this.modes.film = old.modes.film; this.modes.setLiquid(this.props); this.modes.adopt(old.modes); this.surface.dip.adopt(old.surface.dip); this.flow.adopt(old.flow); this.volume.adopt(old.volume); this._thermal(); this.surface.update(); this.ready = true;
+  }
   setHeat(state) { this.heat.set(state); this._thermal(); }
   _thermal() { const b = BUOY[this.liquid][this.heat.state === 'hot' ? 'hot' : 'cold'], k = this.heat.state === 'hot' ? this.heat.skin : 1; this.volume.setBuoyancy(b[0], b[1] * k, b[2] * k, b[3]); this.volume.cool = this.heat.state === 'hot' && this.liquid !== 'honey' ? 0.9 * this.heat.skin : 0; const nu = this.props.nu * (this.heat.state === 'hot' ? 1 : this.liquid === 'honey' ? 3 : 2.9); this.volume.nu = this.flow.nu = nu; }
   reset() { this.volume.reset(); this.flow.reset(); this.modes.reset(); this.surface.dip.reset(); this.bubbles.n = 0; this.drops.n = 0; this.creamMl = this.brew = 0; this.rebound.length = 0; Object.assign(this.jug, { on: false, head: 0, tail: 1, flowing: 0 }); this.leaves = []; this.foam = 0; this.wet = 0; this.tea?.reset(); this.flow.uFoam = 0; const s = this.heat.state; this.heat.set(s); this._thermal(); if (this.liquid === 'coffee') this._crema(); }
@@ -42,12 +47,21 @@ export class Sim {
   tap(x, z) { this.drops.add(x, RIM_Y + 0.090, z, 0.0021, 0, 0, 0, 0); }
   bump(ax, az) { this.nudge.vx += ax; this.nudge.vz += az; }
   // --- time
-  advance(real, maxSteps = 3) { this.acc = Math.min(this.acc + real, maxSteps * DT); let n = 0; while (this.acc >= DT - 1e-6) { this.acc -= DT; this.step(); n++; } if (n || !this.ready) { this.surface.update(); this.ready = true; } return n; }
-  step() {
+  /** Keeps up with the clock down to 7 frames a second. Slow devices solve the flow in fewer, longer steps; everything light keeps its 60 a second. */
+  advance(real, maxSteps = 9) {
+    this.acc = Math.min(this.acc + real, maxSteps * DT); this.pace += (Math.min(real, 0.2) - this.pace) * 0.1; const n = Math.floor((this.acc + 1e-6) / DT), stride = n > 6 ? 3 : this.pace > 1 / 42 || n > 2 ? 2 : 1; this.acc -= n * DT;
+    for (let i = 0; i < n; i += stride) this.step(Math.min(stride, n - i)); if (n || !this.ready) { this.surface.update(); this.ready = true; } return n;
+  }
+  /** Runs `ticks` sixtieths of a second with one solve of the flow at the end. */
+  step(ticks = 1) {
+    const dt = ticks * DT; for (let i = 0; i < ticks; i++) { this.each?.(); this._tick(); }
+    if (this.volume.jet) this.volume.jet.gain = 1 - 0.45 ** ticks; this.flow.confine = this.confine; this.flow.dt = this.volume.dt = dt;
+    this.flow.step(); this.volume.step(this.flow.vel.tex, this.flow.size); this.tea?.step(this.volume.vel.tex, this.flow.vel.tex, dt); this.solves = (this.solves || 0) + 1; if (ticks > 1 || this.solves % 2 === 0) this.flow.readback(); this.surface.dip.update(this.flow.vel64, 1, dt, 14);
+  }
+  _tick() {
     this.clock += DT; const hot = this.heat.state === 'hot'; this.heat.step(DT, 6); if (++this.frame % 30 === 0) this._thermal();
     this._rod(); this._jug(); this._cup(); this._brew();
-    this.flow.confine = this.confine; this.flow.step(); this.volume.step(this.flow.vel.tex, this.flow.size); this.tea?.step(this.volume.vel.tex, this.flow.vel.tex);
-    this.modes.step(DT); if (this.frame % 2 === 0) this.flow.readback(); this.surface.dip.update(this.flow.vel64, 1, DT, 14);
+    this.modes.step(DT);
     this.bubbles.step(DT, (x, z, o) => this.flow.sample(x, z, o)); for (let i = this.rebound.length - 1; i >= 0; i--) { const q = this.rebound[i]; if ((q.t -= DT) <= 0) { this.drops.add(q.x, LIQUID_Y + 0.0015, q.z, 0.0012, (this.rnd() - 0.5) * 0.03, q.v, (this.rnd() - 0.5) * 0.03, q.kind); this.rebound.splice(i, 1); } } this.drops.step(DT, (x, z, r, vy, kind, where) => this._land(x, z, r, vy, kind, where)); for (const s of this.spots) if (s.a > 0) s.a = Math.max(0, s.a - DT / 240);
     const a = this.modes.activity; this.wet = Math.max(this.wet - DT * 0.00006, Math.min(0.0075, Math.abs(this.modes.heightAt(R * 0.98, 0)) * 1.2 + Math.abs(this.modes.heightAt(0, R * 0.98)) * 1.2 + (this.surface.dip.depth || 0) * 0.7)); void hot; void a;
   }

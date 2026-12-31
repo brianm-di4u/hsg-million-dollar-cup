@@ -9,9 +9,10 @@ export const ORDER = ['low', 'medium', 'high', 'ultra'];
 export function guess(gl, touch) {
   const e = gl.getExtension('WEBGL_debug_renderer_info'), n = String(e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : ''); if (/swiftshader|llvmpipe|software|basic render/i.test(n)) return 'low'; if (touch || Math.min(screen.width, screen.height) < 700) return /apple/i.test(n) && Math.min(screen.width, screen.height) >= 700 ? 'medium' : 'low'; if (/intel|uhd|iris|mali|adreno|powervr/i.test(n)) return 'medium'; return 'high';
 }
-/** Watches frame times. Returns -1 when the picture should get cheaper, +1 when there is clear headroom, else 0. */
+/** Watches frame times. Returns -1 when the picture should get cheaper, -2 when it is less than half as fast as it should be, else 0. */
 export class Governor {
   constructor() { this.reset(); }
-  reset() { this.t = []; this.cool = 1.5; }
-  tick(dt) { if (dt > 0.4) { this.reset(); return 0; } if ((this.cool -= dt) > 0) return 0; this.t.push(dt); if (this.t.length < 90) return 0; const s = [...this.t].sort((a, b) => a - b), mid = s[45]; this.t.length = 0; if (mid > 1 / 44) { this.cool = 2; return -1; } return 0; }
+  reset() { this.t = []; this.sum = 0; this.cool = 1; }
+  /** Judges by the middle frame of 90, or of a second and a half when frames are slow, so that a slow device does not wait long for help. */
+  tick(dt) { if (this.off) return 0; if (dt > 1.5) { this.reset(); return 0; } if ((this.cool -= dt) > 0) return 0; this.t.push(dt); this.sum += dt; if (this.t.length < 90 && (this.sum < 1.5 || this.t.length < 9)) return 0; const s = [...this.t].sort((a, b) => a - b), mid = s[s.length >> 1]; this.t.length = this.sum = 0; this.mid = mid; if (mid > 1 / 44) { this.cool = 1; return mid > 1 / 22 ? -2 : -1; } return 0; }
 }

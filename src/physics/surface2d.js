@@ -59,6 +59,8 @@ export class SurfaceFlow {
     this.pGrad = new Pass('flow-grad', FLAT + CELL2 + /* glsl */`uniform sampler2D uP;
       void main() { ivec2 c = ivec2(gl_FragCoord.xy); if (!wet(c)) { o0 = vec4(0.0); return; } vec2 v = texelFetch(uVel, c, 0).xy; float o = texelFetch(uP, c, 0).x; o0 = store(vec4(wet(c - X) ? v.x - (o - texelFetch(uP, c - X, 0).x) / uH : 0.0, wet(c - Y) ? v.y - (o - texelFetch(uP, c - Y, 0).x) / uH : 0.0, 0.0, 0.0)); }`, { ...base, uP: null, uH: this.h });
     this.pRead = new Pass('flow-read', FLAT + 'void main() { o0 = vec4(flat2(vUv), 0.0, 1.0); }', base);
+    this.pCarry = new Pass('flow-carry', FLAT + CELL2 + 'uniform float uN; void main() { ivec2 c = ivec2(gl_FragCoord.xy); if (!wet(c)) { o0 = vec4(0.0); return; } vec2 h = vec2(0.5 / uN, 0.0); o0 = store(vec4(flat2(vUv - h.xy).x * float(wet(c - X)), flat2(vUv - h.yx).y * float(wet(c - Y)), 0.0, 0.0)); }', { ...base, uN: size, uH: this.h });
+    this.pCarryFilm = new Pass('film-carry', 'uniform sampler2D uSrc; void main() { o0 = store(textureLod(uSrc, vUv, 0.0)); }', { uSrc: null });
     // --- the film
     const over = /* glsl */`
       uniform sampler2D uVol; uniform vec3 uWN; uniform vec2 uWT; uniform float uShare;
@@ -83,6 +85,11 @@ export class SurfaceFlow {
     this.reset();
   }
   reset() { for (const p of [this.vel, this.prs, this.film]) p.clear(this.renderer); this.pushes.length = this.adds.length = 0; this.vel64.fill(0); this.renderer.setRenderTarget(null); }
+  /** Takes over the flow and the film of a solver with another grid. */
+  adopt(old) {
+    const r = this.renderer; this.pCarry.set({ uVel: old.vel.tex, uVN: old.size }).render(r, this.vel.w); this.vel.swap(); this.pCarryFilm.set({ uSrc: old.film.tex }).render(r, this.film.w); this.film.swap();
+    this.vel64.set(old.vel64); this.pushes = old.pushes; this.adds = old.adds; r.setRenderTarget(null);
+  }
   /** Pushes the surface at (x, z): velocity (vx, vz), plus `spread` m/s outward from the centre. */
   push(x, z, radius, vx, vz, spread = 0) { this.pushes.push([x, z, radius, vx, vz, spread]); }
   /** Lays film along a line: amounts are (cream, foam, cocoa, spare), opacity 0..1. */
@@ -109,8 +116,9 @@ export class SurfaceFlow {
     r.setRenderTarget(null);
   }
   /** Copies the flow to the CPU without stalling the GPU; vel64 (m/s) is a few frames old. */
-  async readback() {
-    if (this._busy) return; this._busy = true; const r = this.renderer; this.pRead.set({ uVel: this.vel.tex }).render(r, this.read); r.setRenderTarget(null);
+  readback() { if (!this._busy) this.settled = this._readback(); }
+  async _readback() {
+    this._busy = true; const r = this.renderer; this.pRead.set({ uVel: this.vel.tex }).render(r, this.read); r.setRenderTarget(null);
     try { await r.readRenderTargetPixelsAsync(this.read, 0, 0, 64, 64, this._buf); if (this._buf instanceof Uint16Array) for (let i = 0; i < this._buf.length; i++) this.vel64[i] = THREE.DataUtils.fromHalfFloat(this._buf[i]); else this.vel64.set(this._buf); } catch { /* context lost */ }
     this._busy = false;
   }

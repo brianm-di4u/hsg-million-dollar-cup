@@ -30,11 +30,13 @@ Approximations worth knowing: the surface and the volume are linked models, not 
 
 `tests-node/` checks slosh frequency, ripple speed, vortex dip and the pour against theory. `tests/bench/volume.mjs` measures the 3D solver on a GPU. `tests/bench/endurance.mjs` stirs hard for ten simulated minutes and then times every quality level. `tests/bench/pairs.mjs` draws each effect on and off.
 
+Phones and laptops run the lighter levels, at uneven speed, on chips whose shader maths may be slightly less exact. `tests/bench/weak.mjs` imitates that on a desktop: slow frames, missing float targets and inexact division. `tests/bench/android.mjs <avd name>` plays the demo by touch in Chrome on an Android emulator. Neither replaces trying a real device.
+
 ## Rendering
 
 three.js on WebGL 2. The room is one CC0 photograph used for light, reflections and background. Indirect light is baked in Blender Cycles; sun, shadows, liquid and glass are live. The Effects panel switches each technique on and off.
 
-Quality levels are in `src/render/quality.js`. Auto starts from a guess and steps down if frames run slow.
+Quality levels are in `src/render/quality.js`. Auto starts from a guess and steps down if frames run slow. The drink carries over when the level changes, and it keeps time down to about 7 frames a second.
 
 ## Art pipeline
 

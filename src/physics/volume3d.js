@@ -16,7 +16,8 @@ ${PROFILE_GLSL}
 // p is 0..1 over the box: x and z across the cup, y from the floor to the surface. n is the grid, t the tile counts.
 // A macro, because ANGLE's Direct3D compiler mixes textures up when one function receives different samplers.
 vec3 volAt(vec3 p, vec3 n) { float y = clamp(p.y * n.y - 0.5, 0.0, n.y - 1.0); return vec3(floor(y), min(floor(y) + 1.0, n.y - 1.0), y - floor(y)); }
-vec2 volTile(float j, vec3 p, vec3 n, vec2 t) { return (clamp(p.xz * n.xz, vec2(0.5), n.xz - 0.5) + vec2(mod(j, t.x), floor(j / t.x)) * n.xz) / (n.xz * t); }
+// The half keeps the division away from whole numbers: with inexact division, 6 / 6 can come out just under 1 and pick the wrong tile.
+vec2 volTile(float j, vec3 p, vec3 n, vec2 t) { float row = floor((j + 0.5) / t.x); return (clamp(p.xz * n.xz, vec2(0.5), n.xz - 0.5) + vec2(j - row * t.x, row) * n.xz) / (n.xz * t); }
 #define vol(S_, P_, N_, T_) mix(textureLod(S_, volTile(volAt(P_, N_).x, P_, N_, T_), 0.0), textureLod(S_, volTile(volAt(P_, N_).y, P_, N_, T_), 0.0), volAt(P_, N_).z)
 ivec2 cell(ivec3 c, ivec3 n, int tx) { return ivec2(c.x + (c.y % tx) * n.x, c.z + (c.y / tx) * n.z); }
 vec3 metres(vec3 p) { return vec3((p.x - 0.5) * 2.0 * BOX, p.y * H_CUP, (p.z - 0.5) * 2.0 * BOX); }
@@ -50,8 +51,14 @@ export function atlas(nx, ny, nz, maxW = 4096) {
   return { n: new THREE.Vector3(nx, ny, nz), t: new THREE.Vector2(tx, Math.ceil(ny / tx)), w: nx * tx, h: nz * Math.ceil(ny / tx) };
 }
 
-/** Weights that make M Jacobi sweeps act as one Chebyshev polynomial over the error modes in [lo, 2]. */
+/**
+ * Weights that make M Jacobi sweeps act as one Chebyshev polynomial over the error modes in [lo, 2]. What is left of an
+ * error swings between +r and -r over that range. The pressure starts from the step before, so an error of -r comes back as
+ * r + sqrt(r + r^2): above r = 1/3 it grows at every step until the flow tears itself apart. Few sweeps therefore get a
+ * larger lo, which keeps r at 0.2. The widest modes below lo are only ever damped, just more slowly.
+ */
 export function chebyshev(M, lo = 0.012) {
+  const c = Math.cosh(Math.acosh(5) / M); lo = Math.max(lo, 2 * (c - 1) / (c + 1));
   const w = Array.from({ length: M }, (_, i) => 2 / (2 + lo - (2 - lo) * Math.cos(Math.PI * (2 * i + 1) / (2 * M))));
   // big and small steps are interleaved so rounding error cannot grow on the way
   let order = [0]; while (order.length < M) { const n = order.length * 2; order = order.flatMap((k) => [k, n - 1 - k]); }
@@ -165,6 +172,10 @@ export class VolumeSolver {
       void main() { ${AT} float o = texelFetch(uP, g, 0).x; vec3 v = texelFetch(uVel, g, 0).xyz;
         o0 = store(vec4((b & 2) != 0 ? v.x - (o - P(c - e.xyy)) / uH.x : 0.0, (b & 8) != 0 ? v.y - (o - P(c - e.yxy)) / uH.y : 0.0, (b & 32) != 0 ? v.z - (o - P(c - e.yyx)) / uH.z : 0.0, 0.0)); }`,
       { ...g, uP: null, uVel: null, uMask: this.mask.texture, uH: new THREE.Vector3() });
+    // --- the drink moves over to this grid when the quality level changes
+    this.pCarry = new Pass('vol-carry', VOLUME_GLSL + CELL + FACE + `
+      void main() { ${SKIP} vec3 h = 0.5 / uN; o0 = store(vec4(flow(p - vec3(h.x, 0.0, 0.0)).x, flow(p - vec3(0.0, h.y, 0.0)).y, flow(p - vec3(0.0, 0.0, h.z)).z, 0.0)); }`, { ...g, ...face });
+    this.pCarryDye = new Pass('vol-carry-dye', VOLUME_GLSL + CELL + `uniform sampler2D uSrc; uniform vec3 uSN; uniform vec2 uST; void main() { ${SKIP} o0 = store(vol(uSrc, p, uSN, uST)); }`, { ...d, uSrc: null, uSN: null, uST: null });
     // --- mass audit: the amounts before and after transport are summed on the GPU, and the next pass makes up the difference
     this.pSum = new Pass('vol-sum', /* glsl */`uniform sampler2D uSrc; uniform float uTap;
       void main() { ivec2 z = textureSize(uSrc, 0), b = ivec2(gl_FragCoord.xy) * 16; vec4 s = vec4(0.0);
@@ -172,7 +183,7 @@ export class VolumeSolver {
     this.pTotal = new Pass('vol-total', /* glsl */`uniform sampler2D uSrc;
       void main() { ivec2 z = textureSize(uSrc, 0); vec4 s = vec4(0.0); for (int y = 0; y < z.y; y++) for (int x = 0; x < z.x; x++) s += texelFetch(uSrc, ivec2(x, y), 0); o0 = s / float(z.x * z.y) * 64.0; }`, { uSrc: null });
     this.pAdd = new Pass('vol-add', VOLUME_GLSL + CELL + /* glsl */`
-      uniform sampler2D uSrc, uBefore, uAfter; uniform vec4 uAdd[4], uEnd[4], uCol[4]; uniform int uCount; uniform float uDt, uCool, uTime; uniform vec4 uDecay;
+      uniform sampler2D uSrc, uBefore, uAfter; uniform vec4 uAdd[8], uEnd[8], uCol[8]; uniform int uCount; uniform float uDt, uCool, uTime; uniform vec4 uDecay;
       float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
       float noise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); float r = 0.0; for (int k = 0; k < 8; k++) { vec3 o = vec3(k & 1, (k >> 1) & 1, k >> 2); vec3 w = mix(1.0 - f, f, o); r += w.x * w.y * w.z * hash(i + o); } return r; }
       void main() { ${SKIP}
@@ -191,6 +202,11 @@ export class VolumeSolver {
   reset() {
     for (const p of [this.vel, this.prs, this.dye]) p.clear(this.renderer);
     this.pMask.render(this.renderer, this.mask); this.pending.length = 0; this.renderer.setRenderTarget(null);
+  }
+  /** Takes over the motion and the dyes of a solver with another grid. */
+  adopt(old) {
+    const r = this.renderer; this.pCarry.set({ uVel: old.vel.tex, uVN: old.V.n, uVT: old.V.t }).render(r, this.vel.w); this.vel.swap();
+    this.pCarryDye.set({ uSrc: old.dye.tex, uSN: old.D.n, uST: old.D.t }).render(r, this.dye.w); this.dye.swap(); this.time = old.time; this.pending = old.pending; r.setRenderTarget(null);
   }
   /** Density anomaly per unit of (cream, cream chill, surface chill, tea), as upward acceleration in g. */
   setBuoyancy(cream, chill, skin, tea) { this.buoy.set(cream, chill, skin, tea); }
@@ -221,7 +237,7 @@ export class VolumeSolver {
     this.pHat.set({ uVel: this.vel.tex, uSrc: this.dye.tex, uDt: dt }).render(r, this.dyeHat);
     this.pMac.set({ uVel: this.vel.tex, uSrc: this.dye.tex, uHat: this.dyeHat.texture, uDt: dt }).render(r, this.dye.w); this.dye.swap();
     this._sum(this.dye.tex, this.massAfter);
-    const batch = this.pending.splice(0, 4), q = this.pAdd.u;
+    const batch = this.pending.splice(0, 8), q = this.pAdd.u;
     batch.forEach(([a, b, rad, col], i) => { q.uAdd.value[i].set(a[0], a[1], a[2], rad); q.uEnd.value[i].set(b[0], b[1], b[2], 0); q.uCol.value[i].fromArray(col); });
     // the cream's chill fades as heat spreads (heat diffuses about a hundred times faster than milk fat)
     q.uDecay.value.set(1, Math.exp(-dt / 7), Math.exp(-dt / 5), 1);
@@ -230,4 +246,4 @@ export class VolumeSolver {
   }
   dispose() { for (const k of Object.keys(this)) if (this[k]?.dispose && k !== 'renderer') this[k].dispose(); }
 }
-const vec4s = () => Array.from({ length: 4 }, () => new THREE.Vector4());
+const vec4s = () => Array.from({ length: 8 }, () => new THREE.Vector4());

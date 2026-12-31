@@ -28,7 +28,7 @@ float wallSlope(float y) { return (cupInnerRadius(y + 0.0004) - cupInnerRadius(m
 vec3 wallNormal(vec3 q) { return q.y < 0.0004 ? vec3(0.0, 1.0, 0.0) : q.y > H_CUP - 0.0004 ? vec3(0.0, -1.0, 0.0) : normalize(vec3(-q.xz / max(1e-4, length(q.xz)), min(30.0, wallSlope(q.y))).xzy); }
 /** p in cup metres (floor centre at 0), d unit. sunTop and amb are the light entering the surface. */
 March marchDrink(vec3 p, vec3 d, float len, vec3 sunTop, vec3 amb, float jitter) {
-  March m; m.color = vec3(0.0); m.left = vec3(1.0); float n = uSteps, t0 = 0.0; vec3 sunIn = -refract(-SUN_DIR, vec3(0.0, 1.0, 0.0), 1.0 / uIor);
+  March m; m.color = vec3(0.0); m.left = vec3(1.0); float n = uSteps, t0 = 0.0; jitter = mix(0.5, jitter, smoothstep(6.0, 20.0, n)); /* long steps would show the offsets as a weave */ vec3 sunIn = -refract(-SUN_DIR, vec3(0.0, 1.0, 0.0), 1.0 / uIor);
   for (float i = 0.0; i < n; i++) {
     float q = (i + 1.0) / n, t1 = len * (0.08 * q + 0.92 * q * q * q), dt = t1 - t0; vec3 s = p + d * (t0 + dt * jitter); t0 = t1; float down = max(0.0, H_CUP - s.y);
     vec4 v = vol(uDye, unit(s), uDN, uDT); float fine = textureLod(uFilm, filmUv(s.xz), 0.0).x; float c = mix(fine, v.x, smoothstep(0.0002, 0.0030, down) * uFineMix + (1.0 - uFineMix) * smoothstep(0.004, 0.02, down));

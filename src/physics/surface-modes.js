@@ -180,5 +180,10 @@ export class SurfaceModes {
     for (let i = 0; i < this.count; i++) h += this._at(i, r) * (this.a[i] * Math.cos(this.m[i] * th) + this.b[i] * Math.sin(this.m[i] * th));
     return h;
   }
+  /** Takes over the waves of another set of modes. Both lists hold the same modes, one of them stops sooner. */
+  adopt(old) {
+    const at = new Map(); for (let i = 0; i < old.count; i++) at.set(old.m[i] + ':' + old.kR[i].toFixed(5), i);
+    for (let i = 0; i < this.count; i++) { const j = at.get(this.m[i] + ':' + this.kR[i].toFixed(5)); for (const k of ['a', 'b', 'va', 'vb']) this[k][i] = j === undefined ? 0 : old[k][j]; } this.lose = old.lose; this.activity = old.activity; this.dirty = true;
+  }
   reset() { for (const v of [this.a, this.b, this.va, this.vb]) v.fill(0); this.dirty = true; }
 }

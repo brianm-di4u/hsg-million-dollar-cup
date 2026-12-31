@@ -45,6 +45,7 @@ export class FlowDip {
   _extend() { // copy the wall value outward so filtering at the edge stays clean
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = j * N + i; if (this.in[o]) continue; const x = i + 0.5 - N / 2, z = j + 0.5 - N / 2, s = (N / 2 - 1.3) / Math.hypot(x, z); this.out[o] = this.out[Math.floor(z * s + N / 2) * N + Math.floor(x * s + N / 2)]; }
   }
+  adopt(old) { this.p.set(old.p); this.out.set(old.out); this.depth = old.depth; this.tex.needsUpdate = true; }
   reset() { this.p.fill(0); this.out.fill(0); this.tex.needsUpdate = true; }
 }
 

@@ -10,8 +10,10 @@ export const HEAD = /* glsl */`precision highp float; precision highp int; preci
 // GPUs round down when they store half floats, which would quietly drain mass and energy a little at every step.
 // store() rounds to a representable value up or down at random, so the average stays right.
 vec4 store(vec4 v) {
-  vec4 ulp = exp2(floor(log2(max(abs(v), vec4(6.2e-5)))) - 10.0); vec3 p = fract(vec3(gl_FragCoord.xyx) * vec3(0.1031, 0.1030, 0.0973) + uDither); p += dot(p, p.yzx + 33.33);
-  return floor(v / ulp + fract((p.xxyx + p.yzzz) * p.zyxy)) * ulp;
+  // The gap between neighbouring half floats comes straight from the exponent bits. exp2 and log2 are allowed to
+  // be off by a hair, and then every stored value lands just below a half float and loses a whole step: about 3% a second.
+  uvec4 e = (floatBitsToUint(max(abs(v), vec4(6.2e-5))) & 0x7f800000u) - 0x05000000u; vec4 ulp = uintBitsToFloat(e), inv = uintBitsToFloat(0x7f000000u - e); vec3 p = fract(vec3(gl_FragCoord.xyx) * vec3(0.1031, 0.1030, 0.0973) + uDither); p += dot(p, p.yzx + 33.33);
+  return floor(v * inv + fract((p.xxyx + p.yzzz) * p.zyxy)) * ulp;
 }
 `;
 /** Shared by every pass; the simulation changes it each step. */

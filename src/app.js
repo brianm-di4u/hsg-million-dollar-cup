@@ -14,16 +14,22 @@ export class App {
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.stop(); this.onState('lost'); }); return this;
   }
   get sim() { return this.stage.sim; }
-  resize() { const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight; this.orbit.fit(w / h); this.stage.resize(w, h, Math.min(devicePixelRatio || 1, 2)); this.dirty = true; }
-  setTier(name) { this.auto = name === 'auto'; const t = this.auto ? this.stage.tier : name; this.stage.squeeze = 1; if (t !== this.stage.tier) this.stage.setTier(t); else this.resize(); this.gov.reset(); this.onTier(t, this.auto); }
+  resize() { const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight; this.orbit.fit(w / h); this.stage.resize(w, h, Math.min(devicePixelRatio || 1, 2)); this.dirty = true; if (this.running) this.stage.frame(0, false); /* a new size empties the canvas, and the next frame may be a while away */ }
+  setTier(name) { this.auto = name === 'auto'; const t = this.auto ? this.stage.tier : name; this.stage.squeeze = 1; if (t !== this.stage.tier) this.stage.setTier(t); else this.resize(); this.gov.reset(); this.gov.off = false; this.first = null; this.onTier(t, this.auto); }
   setEffect(k, on) { this.stage.on[k] = on; if (k === 'damping') this.orbit.damped = on; this.stage.sync(); this.dirty = true; }
   start() { if (this.running) return; this.running = true; this.last = 0; const loop = (t) => { if (!this.running) return; this.raf = requestAnimationFrame(loop); const dt = this.last ? (t - this.last) / 1000 : 1 / 60; this.last = t; this.tick(dt); }; this.raf = requestAnimationFrame(loop); }
   stop() { this.running = false; cancelAnimationFrame(this.raf); }
   tick(real) {
-    const dt = Math.min(real, 1 / 15), s = this.stage; this.fps += (1 / Math.max(real, 1e-3) - this.fps) * 0.05; if (this.held && !this.paused) this._apply(); this.keyStir?.(dt); this.orbit.update(dt, s.time); const p = s.post; const want = this.focusAt ? this.focusAt.distanceTo(s.camera.position) : this.v.set(0, 0.060, 0).distanceTo(s.camera.position) * 0.955; const f = this.v.set(0, 0, -1).applyQuaternion(s.camera.quaternion).normalize(); const c = this.focusAt ? f.dot(this.focusAt.clone().sub(s.camera.position)) : want; p.focus += (c - p.focus) * (1 - Math.exp(-dt * 4)); p.aperture = this.orbit.now.fstop; s.frame(dt, !this.paused);
-    if (this.auto && !document.hidden) { const g = this.gov.tick(real); if (g < 0) this._cheaper(); } this.after?.(dt);
+    const dt = Math.min(real, 0.15), s = this.stage; this.fps += (1 / Math.max(real, 1e-3) - this.fps) * 0.05; if (this.held && !this.paused) this._apply(); this.sim.each = this.keyStir; this.orbit.update(dt, s.time); const p = s.post; const want = this.focusAt ? this.focusAt.distanceTo(s.camera.position) : this.v.set(0, 0.060, 0).distanceTo(s.camera.position) * 0.955; const f = this.v.set(0, 0, -1).applyQuaternion(s.camera.quaternion).normalize(); const c = this.focusAt ? f.dot(this.focusAt.clone().sub(s.camera.position)) : want; p.focus += (c - p.focus) * (1 - Math.exp(-dt * 4)); p.aperture = this.orbit.now.fstop; s.frame(dt, !this.paused);
+    if (this.auto && !document.hidden) { const g = this.gov.tick(real); if (g < 0) this._cheaper(g < -1); } this.after?.(dt);
   }
-  _cheaper() { const s = this.stage, i = ORDER.indexOf(s.tier); if ((s.squeeze || 1) > 0.75) { s.squeeze = (s.squeeze || 1) * 0.84; this.resize(); } else if (i > 0) { s.squeeze = 1; s.setTier(ORDER[i - 1]); this.resize(); } this.onTier(s.tier, true); }
+  /** One step down: fewer pixels first, or a whole level when frames are far too slow. If the lowest step is no faster than the first one was, the browser itself caps the frame rate (battery saver does this), so the better picture comes back. */
+  _cheaper(lots) {
+    const s = this.stage, i = ORDER.indexOf(s.tier), was = this.first ||= { mid: this.gov.mid, tier: s.tier, squeeze: s.squeeze || 1 };
+    if (i === 0 && (s.squeeze || 1) <= 0.75) { this.gov.off = true; if (this.gov.mid > was.mid * 0.9) { s.squeeze = was.squeeze; if (was.tier !== s.tier) s.setTier(was.tier); this.resize(); } }
+    else if ((s.squeeze || 1) > 0.75 && !(lots && i > 0)) { s.squeeze = (s.squeeze || 1) * 0.84; this.resize(); } else if (i > 0) { s.squeeze = 1; s.setTier(ORDER[i - 1]); this.resize(); }
+    this.onTier(s.tier, true);
+  }
   // --- pointer: on the drink it uses the tool, anywhere else it turns the camera
   _hit(e) { const b = this.canvas.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * 2 - 1, y = 1 - (e.clientY - b.top) / b.height * 2; this.ray.setFromCamera({ x, y }, this.stage.camera); return this.ray.ray.intersectPlane(this.plane, new THREE.Vector3()); }
   _onCup(h) { return h && Math.hypot(h.x, h.z) < CUP.R * 1.12 && this._seen(h); }
@@ -40,7 +46,7 @@ export class App {
   }
   _end() { if (!this.held) return; this.held = false; this.sim.stirEnd(); this.sim.pourAt(this.sim.jug.tx, this.sim.jug.tz, false); setTimeout(() => { if (!this.held) this.focusAt = null; }, 1200); }
   /** The same actions for buttons and keys: runs the tool at a spot for a while. */
-  auto_(tool, seconds) { const s = this.sim, t0 = s.clock; if (tool === 'pour') s.pourAt(0.012, -0.004, true); this.keyStir = () => { const t = s.clock - t0; if (tool === 'stir') { const a = t * 8.5, r = 0.028 * Math.min(1, t * 2); s.stirTo(r * Math.cos(a), r * Math.sin(a)); } if (tool === 'cocoa' && Math.random() < 0.5) { const a = Math.random() * 6.28, r = 0.03 * Math.sqrt(Math.random()); s.cocoa(r * Math.cos(a), r * Math.sin(a), 0.7); } if (t > seconds) { this.keyStir = null; s.stirEnd(); if (tool === 'pour') s.pourAt(0.012, -0.004, false); } }; if (tool === 'tea') { s.dropTea(0.006, 0); this.keyStir = null; } if (tool === 'tap') { s.tap(0, 0.004); this.keyStir = null; } }
+  auto_(tool, seconds) { const s = this.sim, t0 = s.clock; if (tool === 'pour') s.pourAt(0.012, -0.004, true); this.keyStir = () => { const s = this.sim, t = s.clock - t0; /* the simulation is replaced when the quality level changes */ if (tool === 'stir') { const a = t * 8.5, r = 0.028 * Math.min(1, t * 2); s.stirTo(r * Math.cos(a), r * Math.sin(a)); } if (tool === 'cocoa' && Math.random() < 0.5) { const a = Math.random() * 6.28, r = 0.03 * Math.sqrt(Math.random()); s.cocoa(r * Math.cos(a), r * Math.sin(a), 0.7); } if (t > seconds) { this.keyStir = null; s.stirEnd(); if (tool === 'pour') s.pourAt(0.012, -0.004, false); } }; if (tool === 'tea') { s.dropTea(0.006, 0); this.keyStir = null; } if (tool === 'tap') { s.tap(0, 0.004); this.keyStir = null; } }
 }
 const clampW = (x) => Math.min(240, Math.max(-240, x));
 export { EFFECTS, TIERS, ORDER, VIEWS };

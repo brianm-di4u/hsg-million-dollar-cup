@@ -135,6 +135,8 @@ export class TeaLeaves {
       fragmentShader: /* glsl */`varying vec3 vWP, vWN; varying float vDeep, vS; uniform vec4 uAbsorb, uTeaA; ${SUN_GLSL} ${SH_GLSL} void main() { vec3 N = normalize(vWN); if (N.y < 0.0) N = -N; float sv = uSun * windowLight(vWP) * softShadow(vec3(vWP.x, ${LIQUID_Y.toFixed(4)}, vWP.z), vec3(0.0, 1.0, 0.0), 0.0); vec3 path = exp(-(uAbsorb.rgb + uAbsorb.w) * vDeep * 2.4); vec3 c = mix(vec3(0.026, 0.013, 0.006), vec3(0.085, 0.045, 0.017), vS) * exp(-uTeaA.rgb * 0.0022); vec3 L = c * 0.31830989 * (SUN_E * sv * (0.25 + 0.75 * max(0.0, dot(N, SUN_DIR))) + skyIrradiance(N)) * path; float a = max(path.r, max(path.g, path.b)); if (a < 0.02) discard; gl_FragColor = vec4(L, smoothstep(0.02, 0.45, a)); }`, transparent: true, depthWrite: false })); this.mesh.frustumCulled = false; this.mesh.visible = false; this.pos.clear(renderer);
   }
   drop(x, z, count = 86) { const from = this.live % this.n; this.pass.u.uFrom.value = from; this.pass.u.uTo.value = Math.min(this.n, from + count); this.pass.u.uDrop.value.set(x, z); this.live = from + count >= this.n ? 0 : from + count; this.any = true; this.mesh.visible = true; }
-  step(vel, top) { if (!this.any) return; this.pass.set({ uPos: this.pos.tex, uVel: vel, uTop: top }).render(this.renderer, this.pos.w); this.pos.swap(); this.pass.u.uFrom.value = this.pass.u.uTo.value = -1; this.u.uPos.value = this.pos.tex; }
+  /** Points the leaves at a volume with another grid. */
+  retarget(volume) { this.pass.set({ uVN: volume.V.n, uVT: volume.V.t }); }
+  step(vel, top, dt = 1 / 60) { if (!this.any) return; this.pass.set({ uPos: this.pos.tex, uVel: vel, uTop: top, uDt: dt }).render(this.renderer, this.pos.w); this.pos.swap(); this.pass.u.uFrom.value = this.pass.u.uTo.value = -1; this.u.uPos.value = this.pos.tex; }
   reset() { this.pos.clear(this.renderer); this.any = false; this.live = 0; this.mesh.visible = false; }
 }
