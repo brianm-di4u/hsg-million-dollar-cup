@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        checks: [start, physics, levels, devices, drops, calm, drinks, effects, input, touch, "rough,nowebgl"]
+        checks: [start, physics, levels, devices, drops, calm, brim, drinks, effects, input, touch, "rough,nowebgl"]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:

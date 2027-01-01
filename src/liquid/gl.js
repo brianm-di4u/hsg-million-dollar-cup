@@ -3,6 +3,7 @@
 // of passes is over, so that the renderer can forget what it knew about the context.
 const VERT = `#version 300 es
 void main() { gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0); }`;
+const SHARED = new WeakMap(); // programs that outlive a change of quality, for each context
 export class Gpu {
   constructor(gl) {
     this.gl = gl; this.vao = gl.createVertexArray(); this.fbos = new Map(); this.programs = []; this.textures = new Set(); this.passes = 0;
@@ -20,6 +21,8 @@ export class Gpu {
   program(name, src, vert) {
     // shaders write to plain variables o, o0, o1 by index; real outputs only allow fixed indexes, so they are copied at the end
     const outs = []; let frag = src.replace(/(layout\(location = \d\) )?out vec4 (o\d?);/g, (_, l, v) => { outs.push(v); return `${l || ''}out vec4 ${v}_; vec4 ${v};`; }); frag = frag.replace('void main()', 'void body()') + `\nvoid main() { body(); ${outs.map((v) => `${v}_ = ${v};`).join(' ')} }`; const p = { name, frag, vert }; this.programs.push(p); this._start(p); return p; }
+  /** The same, but kept for as long as the page runs: whoever asks for the same text again gets the same program, already compiled. */
+  shared(name, src) { const all = SHARED.get(this.gl) || new Map(), had = all.get(src); SHARED.set(this.gl, all); if (had) { this.programs.push(had); return had; } const p = this.program(name, src); p.shared = true; all.set(src, p); return p; }
   _start(p) { const gl = this.gl, s = (type, src) => { const q = gl.createShader(type); gl.shaderSource(q, src); gl.compileShader(q); return q; }; this.vs ||= s(gl.VERTEX_SHADER, VERT); const vs = p.vert ? s(gl.VERTEX_SHADER, '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n' + p.vert) : this.vs; p.fs = s(gl.FRAGMENT_SHADER, '#version 300 es\nprecision highp float; precision highp int; precision highp sampler2D;\n' + p.frag); p.id = gl.createProgram(); gl.attachShader(p.id, vs); gl.attachShader(p.id, p.fs); gl.linkProgram(p.id); }
   _finish(p) {
     const gl = this.gl; if (!gl.getProgramParameter(p.id, gl.LINK_STATUS)) throw new Error(p.name + ': ' + (gl.getShaderInfoLog(p.fs) || gl.getProgramInfoLog(p.id))); gl.useProgram(p.id); p.u = {}; let unit = 0; const n = gl.getProgramParameter(p.id, gl.ACTIVE_UNIFORMS);
@@ -36,7 +39,7 @@ export class Gpu {
   /** Draws n small squares into a 16-bit texture, each added to what is there. The program brings its own vertex shader. */
   splat(p, t, values, n) { const gl = this.gl; this._use(p, values); this._fbo([t]); gl.viewport(0, 0, t.w, t.h); gl.enable(gl.BLEND); gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.ONE, gl.ONE); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, n); gl.disable(gl.BLEND); this.passes++; }
   /** Writes rows of a texture from the processor. */
-  fill(t, data, rows) { const gl = this.gl, f = this.F[t.format]; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.id); this.bound[0] = t; gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.w, rows, f[1], f[2], data, 0); }
+  fill(t, data, rows, from = 0) { const gl = this.gl, f = this.F[t.format]; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, t.id); this.bound[0] = t; gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, from, t.w, rows, f[1], f[2], data, 0); }
   _use(p, values) {
     const gl = this.gl; if (!p.ready) { this._finish(p); this.cur = p; } else if (this.cur !== p) { gl.useProgram(p.id); this.cur = p; }
     for (const k in values) {
@@ -49,5 +52,5 @@ export class Gpu {
   clear(...list) { const gl = this.gl; for (const t of list) { this._fbo([t]); gl.viewport(0, 0, t.w, t.h); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); } }
   /** Slow: for tests. Always returns four floats per texel. */
   read(t, x = 0, y = 0, w = t.w, h = t.h) { const gl = this.gl, d = new Float32Array(w * h * 4); this._fbo([t]); gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, d); return d; }
-  dispose() { const gl = this.gl; for (const t of this.textures) gl.deleteTexture(t.id); for (const f of this.fbos.values()) gl.deleteFramebuffer(f); for (const p of this.programs) { gl.deleteProgram(p.id); gl.deleteShader(p.fs); } gl.deleteShader(this.vs); gl.deleteVertexArray(this.vao); this.textures.clear(); this.fbos.clear(); }
+  dispose() { const gl = this.gl; for (const t of this.textures) gl.deleteTexture(t.id); for (const f of this.fbos.values()) gl.deleteFramebuffer(f); for (const p of this.programs) if (!p.shared) { gl.deleteProgram(p.id); gl.deleteShader(p.fs); } gl.deleteShader(this.vs); gl.deleteVertexArray(this.vao); this.textures.clear(); this.fbos.clear(); }
 }

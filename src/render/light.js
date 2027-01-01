@@ -18,7 +18,7 @@ export const WINDOW_GLSL = /* glsl */`vec2 windowSeen(vec3 d) {
 /** GLSL shared by every lit surface. sunAt(p, n) is the share of the sun that reaches a point, with a soft edge that widens with distance. */
 export const SUN_GLSL = /* glsl */`
 const vec3 SUN_DIR = ${v3(SUN_DIR)}; const vec3 SUN_X = ${v3(SUN_X)}; const vec3 SUN_Y = ${v3(SUN_Y)}; const vec3 SUN_E = ${v3(SUN_COLOR)};
-uniform highp sampler2D uShadowMap; uniform vec4 uShadowSpan; uniform vec4 uShadowSet; uniform float uSun;
+uniform highp sampler2D uShadowMap; uniform vec4 uShadowSpan; uniform vec4 uShadowSet; uniform float uSun; uniform vec4 uDish; /* the saucer: how much light it throws back, taken over its whole top; w: which one (see M.saucer) */
 // the window frame is 1.7 m away, so its shadow has a soft edge about 1.5 cm wide
 float windowLight(vec3 p) {
   vec2 q = vec2(dot(p, SUN_X), dot(p, SUN_Y)); const float b = 0.015;
@@ -27,7 +27,8 @@ float windowLight(vec3 p) {
   ${W.rails.map((c) => `a *= 1.0 - (smoothstep(${f(c - W.half)} - b, ${f(c - W.half)} + b, q.y) - smoothstep(${f(c + W.half)} - b, ${f(c + W.half)} + b, q.y));`).join('\n  ')}
   return a;
 }
-float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+uniform float uTick; // another pattern for every picture, where pictures are averaged over time (Post.pKeep)
+float ign(vec2 p) { return fract(52.9829189 * fract(dot(p + 5.588238 * uTick, vec2(0.06711056, 0.00583715)))); }
 vec2 spiral(float i, float n, float phi) { float t = i * 2.39996323 + phi; return sqrt((i + 0.5) / n) * vec2(cos(t), sin(t)); }
 // uShadowSpan: xy centre, z half width (m), w texel (m). uShadowSet: x taps, y tangent of the sun's radius, z on, w hard
 vec3 shadowUv(vec3 p) { return vec3((vec2(dot(p, SUN_X), dot(p, SUN_Y)) - uShadowSpan.xy) / (2.0 * uShadowSpan.z) + 0.5, dot(p, SUN_DIR)); }

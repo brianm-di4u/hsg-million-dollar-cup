@@ -4,3 +4,6 @@
 *.glb binary
 *.bin binary
 *.blend binary
+*.z binary
+*.wasm binary
+*.npy binary

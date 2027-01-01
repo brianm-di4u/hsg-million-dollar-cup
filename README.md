@@ -22,16 +22,16 @@ Edit `src/` and `art/`, never the built files.
 |---|---|---|
 | Flow and surface | One 3D incompressible Navier-Stokes solve with a free surface: staggered grid in the true shape of the cup, one height per column, gravity, surface tension and contact line inside the pressure solve, geometric multigrid, implicit viscosity for honey | `src/liquid/solver.js` |
 | Waves the grid cannot carry exactly | A filter, fitted per liquid, that corrects the speed and fading of short ripples to the exact dispersion relation | `src/liquid/waves.js` |
-| Drops | Crater, collar, jet and its bead come from a table of exact drop impacts, computed with the Rust solver in `tools/drop/`, and push on the flow with their true volume | `src/liquid/drop-table.js` |
-| Cream and tea | A finer 3D dye grid carried by the flow with a sharpening step; cream has weight, heat has buoyancy, tea leaves float, soak, sink and gather in the middle while their colour seeps out | `src/liquid/drink.js` |
-| Cocoa | Fine powder rides the top. Dry clumps drift, hang together in rafts, tear apart when stirred, get wet and go under as small brown clouds | `src/physics/cocoa.js` |
-| Whatever floats | Bubbles pull the surface up around them, dry clumps and leaves press it down | `src/liquid/drink.js` |
+| Drops | Every drop is solved afresh, in a background thread, with a program written in Rust (`tools/drop/`) and compiled to WebAssembly: crater, collar, jet, and the beads and bubbles that break off. It pushes on the flow with its true volume | `src/liquid/drops.js` |
+| Cream in coffee, espresso in milk | A finer 3D dye grid carried by the flow with a sharpening step; cream has weight, heat has buoyancy | `src/liquid/drink.js` |
+| Whatever floats | Bubbles pull the surface up around them, drift together and merge | `src/liquid/drink.js`, `src/physics/pour.js` |
 | Pouring | A falling jet that thins, necks and breaks into drops by the Rayleigh-Plateau rule; it carries its momentum and volume into the drink, so the level rises | `src/physics/pour.js` |
+| The jug | What is left in it stands level at any tilt, measured from the shape of the jug, so an emptier jug has to lean further | `src/physics/jug.js` |
 | Cooling | Lumped heat loss, which drives the steam and the cream's buoyancy | `src/physics/heat.js` |
 
 Approximations worth knowing: the top is one height per column, so it cannot fold over. Where a wave gets steeper than water can hold, it slides down and its motion turns into turbulence that dies away, as a breaking wave does. The liquid never moves faster than 1.6 m/s. The stream, flying drops and bubbles are shapes of their own that trade volume and momentum with the flow. The cup is about 100 cells wide, so the finest eddies are missing.
 
-`tests-node/` checks the wave filter on every grid, the drop table, the colours and the pour. `tests/lab/run.mjs` measures the solver on a GPU against theory: slosh frequency, ripple speed and fading, the dish of a spinning drink, the bulge behind the rod, a drop, honey and the light inside a cloudy drink. `tests/lab/film.mjs` films the built page. `tests/bench/endurance.mjs` stirs hard for ten simulated minutes and then times every quality level. `tests/bench/pairs.mjs` draws each effect on and off.
+`tests-node/` checks the wave filter on every grid, the drop table, the colours and the pour. `tests/lab/run.mjs` measures the solver on a GPU against theory: slosh frequency, ripple speed and fading, the dish of a spinning drink, the bulge behind the rod, a drop, honey and the light inside a cloudy drink. `tests/lab/film.mjs` films the built page, as sheets of stills or, with `video=1`, as a film at true speed with its sound. `tests/bench/endurance.mjs` stirs hard for ten simulated minutes and then times every quality level. `tests/bench/pairs.mjs` draws each effect on and off.
 
 Phones and laptops run the lighter levels, at uneven speed, on chips whose shader maths may be slightly less exact. `tests/bench/weak.mjs` imitates that on a desktop: slow frames, no smoothing of 32-bit textures and inexact division. `tests/bench/android.mjs <avd name>` plays the demo by touch in Chrome on an Android emulator and prints what one step and one picture cost. The emulator's own frame rate wanders whatever the page does, so compare costs, not frame rates. Neither replaces trying a real device.
 

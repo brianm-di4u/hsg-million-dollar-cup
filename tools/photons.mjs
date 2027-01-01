@@ -12,7 +12,7 @@ const cupIn = []; for (let i = 0; i <= 48; i++) { const y = CUP.INNER_H * (1 - M
 const cupOut = cupIn.map(([r, y], i) => { const a = cupIn[Math.max(0, i - 1)], b = cupIn[Math.min(48, i + 1)], x = b[0] - a[0], z = b[1] - a[1], L = Math.hypot(x, z), th = 0.0040 - 0.0016 * (i / 48) ** 0.8; return [r + z / L * th, y - x / L * th]; }); cupOut[0][0] = 0;
 const top = CUP.FLOOR_Y + CUP.DEPTH, G = 1.5;
 const SHAPES = {
-  jug: [{ p: [[0, 0.0012], ...jugOut], out: 1, in: G }, { p: [[0, 0.0045], ...jugIn.filter((q) => q[1] < 0.076)], out: G, in: 0 }, { p: jugIn.filter((q) => q[1] >= 0.0755), out: G, in: 1 }, { p: [[0, 0.076], [0.022, 0.076]], out: 0, in: 1 }],
+  jug: [{ p: [[0, 0.0012], ...jugOut], out: 1, in: G }, { p: [[0, 0.0045], ...jugIn.filter((q) => q[1] < 0.0239)], out: G, in: 0 }, { p: jugIn.filter((q) => q[1] >= 0.0225), out: G, in: 1 }, { p: [[0, 0.0239], [0.0296, 0.0239]], out: 0, in: 1 }], // it holds 54 ml, which stand 23.9 mm high (src/physics/jug.js)
   clear: [{ p: cupOut, out: 1, in: G }, { p: cupIn.filter((q) => q[1] <= top), out: G, in: 1.333 }, { p: cupIn.filter((q) => q[1] >= top - 0.001), out: G, in: 1 }, { p: [[0, top], [innerRadius(CUP.DEPTH), top]], out: 1.333, in: 1 }],
   dark: [{ p: cupOut, out: 1, in: G }, { p: cupIn.filter((q) => q[1] <= top), out: G, in: 0 }, { p: cupIn.filter((q) => q[1] >= top - 0.001), out: G, in: 1 }, { p: [[0, top], [innerRadius(CUP.DEPTH), top]], out: 0, in: 1 }]
 };

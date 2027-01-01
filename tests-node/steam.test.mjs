@@ -1,0 +1,6 @@
+// Fog in the air over a drink, against the balance worked out the slow way.
+import { test } from 'node:test'; import assert from 'node:assert/strict'; import { fog, holds, ROOM_DAMP } from '../src/liquid/steam.js';
+const slow = (f, ts, ta = 18) => { const q = ROOM_DAMP * holds(ta) * (1 - f) + holds(ts) * f, T = ta + (ts - ta) * f; let a = 0, b = q; for (let i = 0; i < 60; i++) { const m = (a + b) / 2; if (q - m > holds(T + 2.23 * m)) a = m; else b = m; } return a; };
+test('air holds as much water as the tables say', () => { for (const [T, g] of [[20, 17.3], [40, 51.1], [60, 130], [80, 293]]) assert.ok(Math.abs(holds(T) / g - 1) < 0.02, `${T} C: ${holds(T).toFixed(1)}`); });
+test('fog that hangs in mixed air fits the exact balance of heat and water', () => { for (const ts of [75, 60, 45]) for (const f of [0.02, 0.1, 0.3, 0.5, 0.8, 1]) assert.ok(Math.abs(fog(f, ts) - slow(f, ts)) < 0.1, `${ts} C, ${f}: ${fog(f, ts)} against ${slow(f, ts)}`); });
+test('a drink steams while it is hot, a little at 45 degrees and not when it is chilled', () => { const most = (ts) => Math.max(...Array.from({ length: 50 }, (_, i) => fog(i / 50, ts))); assert.ok(most(75) > 4 && most(75) < 6); assert.ok(most(45) < 1); assert.equal(most(5), 0); assert.equal(fog(0.02, 75), 0, 'thinned out, it is dry again'); });

@@ -5,6 +5,8 @@
 mode: model   build, save scene.blend and pack meshes (no rendering)
       bake    light maps (indirect light only: the page adds the sun and its soft shadow live)
       ref     Cycles reference pictures, one for each camera view
+      drink:<case>[:<samples>]   an exact picture of a drink in its cup (drinks.py), as linear light
+      meter:<cup>:<light>        how much light falls on the drink (drinks.py): ceramic or glass; room, sun or card
 Blender is Z-up; the page is Y-up with (x, y, z) = (X, Z, -Y). All shapes below are original.
 """
 import bpy, bmesh, sys, os, math, json, struct, random, time
@@ -128,6 +130,46 @@ def handle(name, w, h, inset, rim_t, base_t):
         if i not in (0, last): q = q + away / L * 0.0030 * near
         v.co.x, v.co.z, v.co.y = q[0], q[1], -q[2]; n = np.array([q[0] / r * N_[k][0], N_[k][1], q[2] / r * N_[k][0]]); soft[tuple(round(c, 6) for c in v.co)] = (n, min(1.0, 1.15 * math.exp(-max(0.0, D) / 0.0019)))
     o.data.update(); SOFT[name] = soft; return o
+def grown_handle(name, w, h, rim_t, base_t, cell=0.00115, k=0.0062):
+    """A pulled strap handle that grows out of the wall, as clay does when a potter smooths the joint: one distance field for wall and handle,
+    blended where they meet, and only its outside is kept. w: half width across the strap, h: half its thickness."""
+    a = math.radians(28); d = np.array([math.cos(a), 0, math.sin(a)]); side = np.array([-math.sin(a), 0, math.cos(a)]); at = lambda y, o: inner(y - FLOOR_Y) + o
+    pts = [(at(0.0690, 0.0010) - 0.010, 0.0672), (at(0.0690, 0.0010), 0.0694), (0.0660, 0.0709), (0.0755, 0.0692), (0.0822, 0.0632), (0.0842, 0.0548), (0.0813, 0.0466), (0.0742, 0.0402), (0.0655, 0.0366), (0.0565, 0.0354), (at(0.0385, 0.0010), 0.0372), (at(0.0385, 0.0010) - 0.010, 0.0410)]
+    path = np.array(smooth_path(pts, 40)); tan = np.gradient(path, axis=0); tan /= np.linalg.norm(tan, axis=1)[:, None]; run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]); run /= run[-1]
+    P_, _ = outside(rim_t, base_t); P_ = np.array(smooth_path([tuple(q) for q in P_], 2)); inn_ = np.array([(inner(y), FLOOR_Y + y) for y in np.linspace(0.0005, INNER_H - 0.0005, 240)])
+    def wall(q):  # distance to the cup's outer face, positive outside
+        r = np.hypot(q[:, 0], q[:, 2]); y = q[:, 1]; out = np.empty(len(q))
+        for s in range(0, len(q), 4000):
+            dr = r[s:s + 4000, None] - P_[None, :-1, 0]; dy = y[s:s + 4000, None] - P_[None, :-1, 1]; e = P_[1:] - P_[:-1]; L = (e ** 2).sum(1); t = np.clip((dr * e[:, 0] + dy * e[:, 1]) / L, 0, 1); X, Y = dr - t * e[:, 0], dy - t * e[:, 1]; D = X * X + Y * Y; i = D.argmin(1); j = np.arange(len(i)); sg = e[i, 1] * dr[j, i] - e[i, 0] * dy[j, i]; out[s:s + 4000] = np.sqrt(D[j, i]) * np.where(sg > 0, 1, -1)
+        return out
+    def strap(q):  # distance to the handle alone
+        u, v = q @ d, q[:, 1]; z = q @ side; out = np.empty(len(q))
+        for s in range(0, len(q), 4000):
+            du = u[s:s + 4000, None] - path[None, :, 0]; dv = v[s:s + 4000, None] - path[None, :, 1]; i = (du * du + dv * dv).argmin(1); j = np.arange(len(i)); n = du[j, i] * -tan[i, 1] + dv[j, i] * tan[i, 0]
+            t = run[i]; W = w * (1.10 - 0.22 * t) * (1 - 0.10 * np.sin(np.pi * t)); T_ = h * (1.08 - 0.12 * t); zz = z[s:s + 4000]; T_ = T_ * (1 - 0.10 * np.exp(-(zz / 0.0016) ** 2) * np.sin(np.pi * t) ** 0.5)  # a thumb's shallow groove runs down the strap
+            f = (np.abs(n / T_) ** 2.5 + np.abs(zz / W) ** 2.5) ** 0.4 + 1e-6; g = f ** -1.5 * np.hypot(np.abs(n) ** 1.5 / T_ ** 2.5, np.abs(zz) ** 1.5 / W ** 2.5); out[s:s + 4000] = np.maximum((f - 1) / np.maximum(g, 1 / W), -T_)
+        return out
+    def field(q): A, B = wall(q), strap(q); m = np.maximum(k - np.abs(A - B), 0) / k; return np.minimum(A, B) - m * m * k * 0.25
+    lo = np.array([0.036, 0.0235, -0.0120]); hi = np.array([0.0905, 0.0800, 0.0120]); n = np.ceil((hi - lo) / cell).astype(int) + 1; g = np.stack(np.meshgrid(*[lo[i] + cell * np.arange(n[i]) for i in range(3)], indexing='ij'), -1).reshape(-1, 3)
+    page = lambda q: q[:, :1] * d + q[:, 1:2] * np.array([0, 1, 0]) + q[:, 2:] * side
+    F = field(page(g)).reshape(n); ins = F < 0; c = np.zeros(n - 1, int)
+    for i in range(8): c += ins[(i & 1):n[0] - 1 + (i & 1), (i >> 1 & 1):n[1] - 1 + (i >> 1 & 1), (i >> 2):n[2] - 1 + (i >> 2)]
+    cells = np.argwhere((c > 0) & (c < 8)); idx = -np.ones(n - 1, int); idx[tuple(cells.T)] = np.arange(len(cells)); v = page(lo + cell * (cells + 0.5)); G = lambda q: np.stack([field(q + e) - field(q - e) for e in np.eye(3) * 2e-5], 1) / 4e-5
+    def onto(v, times):
+        for _ in range(times): N__ = G(v); N__ /= np.maximum(np.linalg.norm(N__, axis=1), 1e-6)[:, None]; v = v - N__ * np.clip(field(v), -cell, cell)[:, None]
+        return v
+    v = onto(v, 3); faces = []
+    for ax in range(3):
+        b_, c_ = (ax + 1) % 3, (ax + 2) % 3; s0 = [slice(None)] * 3; s1 = [slice(None)] * 3; s0[ax] = slice(0, -1); s1[ax] = slice(1, None); e = np.argwhere(ins[tuple(s0)] != ins[tuple(s1)])
+        for q in e:
+            if min(q[b_], q[c_]) < 1 or q[b_] >= n[b_] - 1 or q[c_] >= n[c_] - 1: continue
+            o = np.zeros(3, int); B, C = o.copy(), o.copy(); B[b_] = 1; C[c_] = 1; f = [idx[tuple(q - B - C)], idx[tuple(q - C)], idx[tuple(q)], idx[tuple(q - B)]]
+            if min(f) < 0: continue
+            faces.append(f if ins[tuple(q)] else f[::-1])
+    f_ = np.array(faces); hits = np.bincount(f_.ravel(), minlength=len(v))[:, None]
+    for _ in range(3): mid = v[f_].mean(1); s_ = np.zeros_like(v); np.add.at(s_, f_.ravel(), np.repeat(mid, 4, 0)); v = onto(0.4 * v + 0.6 * s_ / np.maximum(hits, 1), 3)  # evens out the net
+    out_ = wall(v) > 0.000002; faces = [f for f in faces if all(out_[i] for i in f)]; g_ = G(v); faces = [f if np.cross(v[f[2]] - v[f[0]], v[f[3]] - v[f[1]]) @ g_[f].sum(0) > 0 else f[::-1] for f in faces]; used = sorted({i for f in faces for i in f}); re = {i: j for j, i in enumerate(used)}; v = v[used]; o = obj(name, [tuple(q) for q in v], [[re[i] for i in f] for f in faces]); N__ = G(v); N__ /= np.linalg.norm(N__, axis=1)[:, None]; near = np.stack([wall(v + e) - wall(v - e) for e in np.eye(3) * 2e-5], 1); near /= np.linalg.norm(near, axis=1)[:, None]; t = np.clip(wall(v) / 0.00025, 0, 1)[:, None]; t = t * t * (3 - 2 * t); N__ = near * (1 - t) + N__ * t; N__ /= np.linalg.norm(N__, axis=1)[:, None]  # at its edge the patch shades exactly like the wall it lies on
+    SOFT[name] = {tuple(round(x, 6) for x in o.data.vertices[i].co): (N__[i], 1.0) for i in range(len(v))}; print('handle: %d corners, %d faces' % (len(v), len(faces))); return o
 def blend(o, soft):
     """Turns the handle's normals towards the wall's near the joint."""
     me = o.data; me.update(); out = [None] * len(me.vertices); acc = np.zeros((len(me.vertices), 3))
@@ -138,7 +180,7 @@ def blend(o, soft):
         out[v.index] = tuple(n)
     me.normals_split_custom_set_from_vertices(out); return o
 SOFT = {}
-ceramic = blend(join('cup', [cup('cup', 0.0036, 0.0052), handle('h', 0.0052, 0.0034, 0.0024, 0.0036, 0.0052)]), SOFT['h'])
+ceramic = blend(join('cup', [cup('cup', 0.0036, 0.0052), grown_handle('h', 0.0052, 0.0033, 0.0036, 0.0052)]), SOFT['h'])
 glass = blend(join('glasscup', [cup('glasscup', 0.0024, 0.0040), handle('h2', 0.0038, 0.0032, 0.0021, 0.0024, 0.0040)]), SOFT['h2'])
 sp = smooth_path([(0, 0.0072), (0.022, 0.0072), (0.0275, 0.0071), (0.0318, 0.0076), (0.0345, 0.0092), (0.040, 0.0094), (0.055, 0.0112), (0.070, 0.0150), (0.0795, 0.0182)], 6)
 sb = smooth_path([(0.0795, 0.0145), (0.068, 0.0108), (0.054, 0.0068), (0.0452, 0.0044), (0.0436, 0.0012), (0.0425, 0.0002), (0.0405, 0.0002), (0.0392, 0.0014), (0.0385, 0.0034), (0.030, 0.0036), (0, 0.0036)], 4)
@@ -169,8 +211,18 @@ def lip(o):
         v.co.x, v.co.y, v.co.z = r2 * math.cos(th), -r2 * math.sin(th), y + 0.0026 * k * b
 jugo = lathe('jug', prof, 96); lip(jugo)
 hp = [np.array([-q[0], q[1], 0.0]) for q in smooth_path([(0.0225, 0.0715), (0.0360, 0.0730), (0.0475, 0.0630), (0.0480, 0.0470), (0.0400, 0.0330), (0.0305, 0.0290)], 9)]
-jugo = join('jug', [jugo, sweep('jh', hp, lambda t: (0.0036, 0.0028), 16, up=(0, 0, 1))])
-cr = [(r - 0.0002, y) for r, y in jug('c', 0.0022, 0.0045, JH - 0.006, False)]
+def jug_handle():
+    """The handle, pressed on while the glass was soft: it spreads where it meets the wall, ends on it, and its shading runs into the wall's."""
+    out = lambda t: 1 + 0.55 * math.exp(-(t / 0.06) ** 2) + 0.55 * math.exp(-((1 - t) / 0.06) ** 2); o = sweep('jh', hp, lambda t: (0.0036 * out(t), 0.0028 * out(t)), 20, up=(0, 0, 1), caps=False)
+    P_ = np.array(smooth_path([tuple(q) for q in outer], 4)); T_ = np.gradient(P_, axis=0); N_ = np.stack([T_[:, 1], -T_[:, 0]], 1); N_ /= np.linalg.norm(N_, axis=1)[:, None]; soft = {}
+    for v in o.data.vertices:
+        q = np.array([v.co.x, v.co.z, -v.co.y]); r = math.hypot(q[0], q[2]); dd = np.array([r, q[1]]) - P_; k = int((dd ** 2).sum(1).argmin()); D = float(dd[k] @ N_[k]); n = np.array([q[0] / r * N_[k][0], N_[k][1], q[2] / r * N_[k][0]])
+        if D < 0.0002 or v.index // 20 in (0, len(hp) - 1): q = q - n * (D + 0.0002)  # never into the glass: a stub inside the wall would glitter
+        v.co.x, v.co.z, v.co.y = q[0], q[1], -q[2]; soft[tuple(round(c, 6) for c in v.co)] = (n, min(1.0, 1.15 * math.exp(-max(0.0, D) / 0.0016)))
+    o.data.update(); SOFT['jh'] = soft; return o
+jugo = blend(join('jug', [jugo, jug_handle()]), SOFT['jh'])
+JUG_LEVEL = 0.0239  # how high the 54 ml in it stand (src/physics/jug.js)
+cr = [(r - 0.0002, y) for r, y in jug('c', 0.0022, 0.0045, JUG_LEVEL, False)]; cr.append((cr[-1][0], JUG_LEVEL))
 cream = lathe('cream', [(0, 0.0047)] + [(0.012, 0.0047)] + cr + [(0, cr[-1][1])], 64); lip(cream)
 cf = [(r - 0.0002, y) for r, y in jug('cf', 0.0022, 0.0045, JH - 0.0002, False)]; creamfull = lathe('creamfull', [(0, 0.0047)] + [(0.012, 0.0047)] + cf + [(0, cf[-1][1])], 64); lip(creamfull); creamfull.hide_render = True
 
@@ -188,25 +240,52 @@ def bean():
         for i in range(nu): i2 = (i + 1) % nu; fs.append([j * nu + i, j * nu + i2, (j + 1) * nu + i2, (j + 1) * nu + i])
     o = obj('bean', vs, fs, uv); fix(o, 2e-6); return o
 beanm = bean(); beans = []
-def free(x, z, r):
+def free(x, z, r, layer=None):
     if math.hypot(x, z) < 0.088: return False
     if math.hypot(x + 0.150, z + 0.092) < 0.050: return False
     qx, qz = x + 0.158, z - 0.128; a = math.radians(24)          # keep off the napkin
     if abs(qx * math.cos(a) - qz * math.sin(a)) < 0.088 and abs(qx * math.sin(a) + qz * math.cos(a)) < 0.103: return False
-    return all(math.hypot(x - b[0], z - b[2]) > r for b in beans)
-tries = 0
-while len(beans) < 46 and tries < 9000:
-    tries += 1; c = (0.135, 0.062) if len(beans) < 34 else (-0.03, 0.135); s = 0.030 if len(beans) < 34 else 0.05
-    x, z = rng.normal(c[0], s), rng.normal(c[1], s * 0.62)
-    if not free(x, z, 0.0098): continue
-    up = rng.random() < 0.42; tilt = rng.normal(0, 0.10); k = rng.uniform(0.9, 1.12)
-    beans.append((x, (0.0030 if up else 0.0017) * k, z, rng.uniform(0, 6.283), math.pi + tilt if up else tilt, rng.normal(0, 0.10), k, rng.random()))
-for i in range(5):  # a few rest on top of the pile
-    b = beans[i * 5]; beans.append((b[0] + 0.004, 0.0066, b[2] + 0.003, rng.uniform(0, 6.283), rng.normal(0.5, 0.2), rng.normal(0, 0.3), 1.0, rng.random()))
+    return all(math.hypot(x - b[0], z - b[2]) > (0.0135 if layer is not None and i % 4 == layer else r) for i, b in enumerate(beans))  # a bean is 12.5 mm long: two that start inside each other would be thrown apart
+BEANS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'beans.json')
+def strew():
+    """Where the beans start to fall. It always draws the same random numbers, so what is made after it (the leaves) stays the same too."""
+    tries = 0
+    while len(beans) < 51 and tries < 20000:
+        tries += 1; near = len(beans) < 38; c = (0.137, 0.062) if near else (-0.03, 0.137); s = 0.027 if near else 0.045; x, z = rng.normal(c[0], s), rng.normal(c[1], s * 0.62)
+        if free(x, z, 0.0066, len(beans) % 4): beans.append((x, 0.009 + 0.0135 * (len(beans) % 4), z, *rng.uniform(-3.14, 3.14, 3), rng.uniform(0.9, 1.12), rng.random()))
+def spill():
+    """Drops the beans on the table and lets them come to rest against each other (Bullet, at twenty times the size, which suits it better)."""
+    from mathutils.bvhtree import BVHTree
+    big = 20.0; objs = [inst(beanm, *b[:7]) for b in beans]; size = Matrix.Scale(big, 4)
+    for o in objs: o.matrix_world = size @ o.matrix_world
+    ground = obj('ground', [(x, y, z) for y in (0.5, -0.5) for x, z in ((-12, -12), (12, -12), (12, 12), (-12, 12))], [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]], smooth=False); ground.location = (0, 0, -0.5)  # Bullet centres a box on the object's origin
+    dish = bpy.data.objects.new('dish', saucer.data); col.objects.link(dish); dish.matrix_world = size @ saucer.matrix_world; still = (ground, dish)
+    bpy.context.view_layer.update(); bpy.ops.rigidbody.world_add(); w = sc.rigidbody_world; w.substeps_per_frame = 20; w.solver_iterations = 40; w.point_cache.frame_end = 260; sc.frame_end = 260
+    for o in [*still] + objs:
+        bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o; bpy.ops.rigidbody.object_add(type='PASSIVE' if o in still else 'ACTIVE'); q = o.rigid_body; q.collision_shape = 'BOX' if o is ground else 'CONVEX_HULL'; q.friction = 0.62; q.restitution = 0.12; q.use_margin = True; q.collision_margin = 0.0
+        if o not in still: q.mass = 0.15; q.linear_damping = 0.10; q.angular_damping = 0.25
+    for f in range(1, 261): sc.frame_set(f)
+    dg = bpy.context.evaluated_depsgraph_get(); C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1))); out, trees, worst = [], [], 0.0
+    for o, b in zip(objs, beans):
+        M = size.inverted() @ o.evaluated_get(dg).matrix_world; pts = [M @ v.co for v in beanm.data.vertices]; low = min(p.z for p in pts); drop = low if low < 0.0004 else 0.0; pts = [p - Vector((0, 0, drop)) for p in pts]  # those that lie on the table touch it exactly
+        page = C.inverted() @ M @ C; R3 = page.to_3x3().normalized(); t = page.translation; out.append([t.x, t.y - drop, t.z, math.atan2(R3[0][2], R3[2][2]), math.asin(max(-1, min(1, -R3[1][2]))), math.atan2(R3[1][0], R3[1][1]), b[6], b[7]]); trees.append((min(p.z for p in pts), pts, BVHTree.FromPolygons(pts, [tuple(q.vertices) for q in beanm.data.polygons])))
+    # whatever rolled off, slid under the saucer or hangs in the air is taken out, and then whatever it carried
+    gap = lambda i, keep: 0.0 if trees[i][0] <= 0.0004 else min((trees[j][2].find_nearest(p)[3] for j in keep if j != i for p in trees[i][1][::3]), default=9.0)
+    keep = [i for i, b in enumerate(out) if b[1] < 0.014 and math.hypot(b[0], b[2]) > 0.087 and math.hypot(b[0] - beans[i][0], b[2] - beans[i][2]) < 0.04]
+    while True:
+        rest = [i for i in keep if gap(i, keep) < 0.0008]
+        if len(rest) == len(keep): break
+        keep = rest
+    print('beans: %d taken out' % (len(out) - len(keep))); worst = max(gap(i, keep) for i in keep); out, trees = [out[i] for i in keep], [trees[i] for i in keep]
+    print('beans: highest point underneath one %.2f mm' % (max(l for l, _, _ in trees) * 1000)); print('beans: %d at rest, %d of them on others, widest gap there %.2f mm, out of place %d' % (len(out), sum(l > 0.0004 for l, _, _ in trees), worst * 1000, sum(math.hypot(b[0], b[2]) < 0.086 for b in out)))
+    bpy.ops.rigidbody.world_remove(); sc.frame_set(1)
+    for o in [*still] + objs: bpy.data.objects.remove(o)
+    json.dump([[round(x, 6) for x in b] for b in out], open(BEANS, 'w', newline='\n'), indent=0); return [tuple(b) for b in out]
 def inst(m, x, y, z, yaw, rx, rz, k):
     o = bpy.data.objects.new(m.name + '_i', m.data); col.objects.link(o)
     page = Matrix.Translation((x, y, z)) @ Matrix.Rotation(yaw, 4, 'Y') @ Matrix.Rotation(rx, 4, 'X') @ Matrix.Rotation(rz, 4, 'Z') @ Matrix.Scale(k, 4)
     C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1))); o.matrix_world = C @ page @ C.inverted(); return o
+strew(); beans = [tuple(b) for b in json.load(open(BEANS))] if os.path.exists(BEANS) else spill()
 bean_objs = [inst(beanm, *b[:7]) for b in beans]; beanm.hide_render = True
 
 # ---------------------------------------------------------------- herb: pot, stems, leaves
@@ -258,29 +337,13 @@ def table():
     o = bpy.data.objects.new('table', me); col.objects.link(o); return o
 tab = table()
 
-# ---------------------------------------------------------------- napkin: one sheet folded in half, with soft creases
-NX, NZ, NYAW, NW, NL = -0.158, 0.128, math.radians(-24), 0.150, 0.180   # page position, turn, width, folded length
+# ---------------------------------------------------------------- napkin: a hemmed linen sheet folded once; napkin.py let it fall on the table and saved how it came to lie
+NX, NZ, NYAW = -0.158, 0.128, math.radians(-24)                          # page position and turn
 def napkin():
-    n, m, rf = 90, 230, 0.0021; vs, fs, uv = [], [], []; total = 2 * NL - 0.012 + math.pi * rf
-    dirs = [(math.cos(a), math.sin(a), f, h, p, w) for a, f, h, p, w in ((0.35, 11, 0.0030, 0.3, 0.30), (1.25, 9, 0.0024, 1.9, 0.24), (-0.55, 14, 0.0019, 4.0, 0.22), (2.2, 17, 0.0011, 2.2, 0.2))]
-    def folds(x, z, k):
-        h = 0
-        for dx, dz, f, a, p, w in dirs:
-            q = dx * x + dz * z + 0.012 * noise.noise(Vector((x * 14, z * 14, p + k))); c = math.sin(q * f * 2 * math.pi + p + k * 1.3); h += a * math.exp(-((1 - c) / w) ** 2 * 0.5) * (0.35 + 0.65 * max(0, noise.noise(Vector((x * 9 + p, z * 9, k * 3))) + 0.35))
-        return h + 0.0006 * (1 + noise.noise(Vector((x * 26, z * 26, 7 + k))))
-    for j in range(m + 1):
-        s_ = total * j / m
-        for i in range(n + 1):
-            x = (i / n - 0.5) * NW; b0 = NL                         # length along the lower layer up to the fold
-            if s_ < b0: z, layer, y = NL / 2 - s_, 0.0, 0.0
-            elif s_ < b0 + math.pi * rf: a = (s_ - b0) / rf; z, layer, y = -NL / 2 - rf * math.sin(a), a / math.pi, rf * (1 - math.cos(a))
-            else: z, layer, y = -NL / 2 + (s_ - b0 - math.pi * rf), 1.0, 2 * rf
-            low = folds(x, z, 0.0) * 0.55; up = folds(x * 1.02 + 0.003, z, 1.0); e = min(x + NW / 2, NW / 2 - x) / 0.02; free_ = min(1, max(0, (NL / 2 - z) / 0.03)); curl = 0.0055 * math.exp(-(((x - NW / 2) / 0.030) ** 2 + ((z - NL / 2) / 0.036) ** 2)) * layer
-            h = 0.0009 + low + (y * (0.55 + 0.45 * free_) + up * 0.95) * (layer if layer < 1 else 1) + curl; xo = x + layer * (0.0030 + 0.022 * (z + NL / 2) * 0.12) + 0.0012 * noise.noise(Vector((z * 22, layer * 4, 1.0)))
-            c, s2 = math.cos(-NYAW), math.sin(-NYAW); vs.append((NX + xo * c + z * s2, h, NZ - xo * s2 + z * c)); uv.append(((x + NW / 2) / 0.235, s_ / 0.235))
-    for j in range(m):
-        for i in range(n): a = j * (n + 1) + i; fs.append([a, a + n + 1, a + n + 2, a + 1])  # front face outward on the folded-over layer, which is the one that is seen and baked
-    o = obj('napkin', vs, fs, uv); return o
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.dont_write_bytecode = True; import napkin as linen
+    g, u, v = linen.sheet(np.load(os.path.join(sys.path[0], 'napkin.npy')).astype(np.float64)); m, n = g.shape[:2]; c, s = math.cos(-NYAW), math.sin(-NYAW); x, y, z = g[..., 0], g[..., 1], g[..., 2]
+    at = np.stack([NX + x * c + z * s, y, NZ - x * s + z * c], -1).reshape(-1, 3)
+    return obj('napkin', at.tolist(), [[a, a + n, a + n + 1, a + 1] for j in range(m - 1) for a in range(j * n, j * n + n - 1)], np.stack([u, v], -1).reshape(-1, 2).tolist())  # front face outward on the folded-over layer, which is the one that is seen and baked
 nap = napkin()
 
 # ---------------------------------------------------------------- liquid stand-in, for bounce light and references
@@ -325,3 +388,5 @@ if mode == 'model':
     pack([tab, saucer, ceramic, glass, rod, jugo, cream, creamfull, beanm, pot, soil, stem, leafm, tl, wax, nap], os.path.join(OUT, 'scene.bin')); bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, 'scene.blend'))
 elif mode.startswith('bake'): bake(mode[4:])
 elif mode.startswith('ref'): refs(mode[3:])
+elif mode.startswith('drink'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'drinks.py')).read()); drinks(mode[5:])
+elif mode.startswith('meter'): exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'drinks.py')).read()); meter(mode)

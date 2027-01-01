@@ -7,8 +7,10 @@ import { LIQUID_Y, CUP } from '../physics/cup.js';
 
 export const NOISE_GLSL = /* glsl */`
 float h31(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
-float vnoise(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(h31(i), h31(i + vec3(1, 0, 0)), f.x), mix(h31(i + vec3(0, 1, 0)), h31(i + vec3(1, 1, 0)), f.x), f.y), mix(mix(h31(i + vec3(0, 0, 1)), h31(i + vec3(1, 0, 1)), f.x), mix(h31(i + vec3(0, 1, 1)), h31(i + vec3(1, 1, 1)), f.x), f.y), f.z); }
-float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
+// h31 at four corners of a cell at once: the same numbers, a quarter of the code, which the Windows compiler would otherwise copy 128 times
+vec4 h4(vec4 x, vec4 y, float z) { vec4 k = x * (z + 31.32) + y * (y + 31.32) + z * (x + 31.32); return fract((x + y + 2.0 * k) * (z + k)); }
+float vnoise(vec3 p) { vec3 i = floor(p), f = fract(p), a = fract(i * 0.1031), b = fract((i + 1.0) * 0.1031); f = f * f * (3.0 - 2.0 * f); vec4 x = vec2(a.x, b.x).xyxy, y = vec2(a.y, b.y).xxyy, h = mix(h4(x, y, a.z), h4(x, y, b.z), f.z); h.xy = mix(h.xz, h.yw, f.x); return mix(h.x, h.y, f.y); }
+float fbm(vec3 p) { float a = 0.5, s = 0.0; int n = p.x < 1e8 ? 4 : 1; /* always 4, but the Windows compiler cannot know that and leaves the loop a loop */ for (int i = 0; i < n; i++) { s += a * vnoise(p); p = p * 2.03 + 7.1; a *= 0.5; } return s; }
 vec3 wavy(vec3 n, vec3 p, float f, float h) { p *= f; float c = vnoise(p); vec3 g = (vec3(vnoise(p + vec3(0.12, 0, 0)), vnoise(p + vec3(0, 0.12, 0)), vnoise(p + vec3(0, 0, 0.12))) - c) * (h * f / 0.12); return normalize(n - g + n * dot(g, n)); }
 // distance to the nearest of a set of scattered points: speckles, bubbles, pores
 vec2 cells(vec3 p) { vec3 i = floor(p), f = fract(p); float d = 9.0, id = 0.0; for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec3 o = vec3(x, y, z), c = i + o; vec3 r = o + vec3(h31(c), h31(c + 17.0), h31(c + 43.0)) - f; float q = dot(r, r); if (q < d) { d = q; id = h31(c + 91.0); } } return vec2(sqrt(d), id); }
@@ -38,7 +40,7 @@ vec3 sway(vec3 w, float k, float t) {
 }`;
 export function makeShared(room, shadow, tex) {
   return { ...shadow.uniforms, uSH: { value: room.sh }, uCupSky: { value: new THREE.Vector3(1, 1, 1) }, uRoom: { value: room.texture }, uLmTable: { value: tex.lmTable }, uLmJug: { value: tex.lmJug }, uLmObj: { value: tex.lmObjects }, uLmRange: { value: new THREE.Vector4(tex.range.lm_table, tex.range.lm_table_jug, tex.range.lm_objects, 0) },
-    uGI: { value: 1 }, uJugDown: { value: 1 }, uBounce: { value: new THREE.Vector4(0, 0, 0, 0) }, uTime: { value: 0 }, uWind: { value: 1 }, uRim: { value: 1 }, uSSS: { value: 1 }, uNormals: { value: 1 }, uDecals: { value: 1 }, uCaustics: { value: 1 }, uProc: { value: 1 }, uTexel: { value: new THREE.Vector2(1, 1) }, uVP: { value: new THREE.Matrix4() }, uCandle: { value: new THREE.Vector4(0, 0, 0, 0) } };
+    uGI: { value: 1 }, uDish: { value: new THREE.Vector4(0.80, 0.775, 0.73, 0) }, uJugDown: { value: 1 }, uSpread: { value: 0.0006 } /* how wide a pixel is, a metre away */, uBounce: { value: new THREE.Vector4(0, 0, 0, 0) }, uCard: { value: 1 }, uAbove: { value: null }, uAboveAt: { value: new THREE.Vector4(0, 0, 1, 1) }, uLain: { value: new THREE.Vector4(0, 0, 0, 0) }, uLainUp: { value: new THREE.Vector3(0, 1, 0) }, uTime: { value: 0 }, uTick: { value: 0 }, uWind: { value: 1 }, uRim: { value: 1 }, uSSS: { value: 1 }, uNormals: { value: 1 }, uDecals: { value: 1 }, uCaustics: { value: 1 }, uProc: { value: 1 }, uTexel: { value: new THREE.Vector2(1, 1) }, uVP: { value: new THREE.Matrix4() }, uCandle: { value: new THREE.Vector4(0, 0, 0, 0) } };
 }
 const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', 'getDirectionalLightInfo( directionalLight, directLight ); directLight.color *= sunV * sunTint;');
 if (!LIGHTS.includes('sunV')) throw new Error('three.js light chunk changed');

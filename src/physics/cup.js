@@ -1,3 +1,4 @@
+import { fluid, served } from './fluids.js';
 // The cup, in metres. Y is up and y = 0 is the table top. One profile drives the solver mask, the renderer and the
 // Blender model (tools/export-profile.mjs writes it to art-src/blender/profile.json).
 export const CUP = Object.freeze({
@@ -33,11 +34,7 @@ export const CUP_GLSL = /* glsl */`
 #define BOX ${CUP.RIM_R.toFixed(5)}
 ${PROFILE_GLSL}`;
 
-/** Physical properties at working temperature. Sources are listed in SAMPLES.md. */
-export const LIQUIDS = Object.freeze({
-  coffee: { rho: 978, nu: 0.42e-6, sigma: 0.052 },
-  water: { rho: 978, nu: 0.41e-6, sigma: 0.064 },
-  honey: { rho: 1400, nu: 2.0e-3, sigma: 0.055 },
-  cream: { rho: 990, nu: 4.0e-6, sigma: 0.046 }
-});
+/** Physical properties at the warmth each drink is served with. */
+export const SERVED = Object.freeze({ coffee: 78, water: 78, honey: 26, cream: 62 }), CHILLED = 5;
+export const LIQUIDS = Object.freeze(Object.fromEntries(Object.entries(SERVED).map(([n, T]) => [n, fluid(served(n), T)])));
 export const G = 9.81;

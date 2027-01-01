@@ -1,9 +1,9 @@
 // Quality levels, and the governor that moves between them when frames run slow.
 export const TIERS = {
-  low: { label: 'Low', scale: 0.8, maxPx: 0.75e6, msaa: 0, liquid: 'low', shadow: 1024, taps: 8, steps: 12, air: 12, slices: 2, bokeh: 24, mirror: 0, tableMirror: 0, post: { ao: false, dof: false, fog: true, bloom: true } },
-  medium: { label: 'Medium', scale: 1, maxPx: 1.4e6, msaa: 4, liquid: 'medium', shadow: 1536, taps: 12, steps: 16, air: 18, slices: 2, bokeh: 36, mirror: 0.4, tableMirror: 0, post: { ao: true, dof: true, fog: true, bloom: true } },
-  high: { label: 'High', scale: 1, maxPx: 2.4e6, msaa: 4, liquid: 'high', shadow: 2048, taps: 28, steps: 22, air: 26, slices: 3, bokeh: 56, mirror: 0.5, tableMirror: 0.5, post: { ao: true, dof: true, fog: true, bloom: true } },
-  ultra: { label: 'Ultra', scale: 2, maxPx: 8.3e6, msaa: 4, liquid: 'ultra', shadow: 4096, taps: 32, steps: 30, air: 40, slices: 4, bokeh: 90, mirror: 0.75, tableMirror: 0.6, post: { ao: true, dof: true, fog: true, bloom: true } }
+  low: { label: 'Low', scale: 1.3 /* a phone has two or three pixels for each one that the page counts */, least: 0.6, maxPx: 0.75e6, msaa: 0, liquid: 'low', shadow: 1024, taps: 8, steps: 12, air: 12, slices: 2, bokeh: 24, mirror: 0, tableMirror: 0, back: 0.5, above: 256, post: { keep: true /* not on the coarsest grid, see Stage.keeps */, ao: false, dof: false, fog: true, bloom: true } },
+  medium: { label: 'Medium', scale: 1, maxPx: 1.4e6, msaa: 4, liquid: 'medium', shadow: 1536, taps: 9, steps: 14, air: 12, slices: 1, bokeh: 36, mirror: 0.4, tableMirror: 0, back: 0.5, above: 512, post: { keep: true, ao: true, dof: true, fog: true, bloom: true } },
+  high: { label: 'High', scale: 1, maxPx: 2.4e6, msaa: 4, liquid: 'high', shadow: 2048, taps: 16, steps: 18, air: 20, slices: 2, bokeh: 56, mirror: 0.5, tableMirror: 0.5, back: 1, above: 1024, post: { keep: true, ao: true, dof: true, fog: true, bloom: true } },
+  ultra: { label: 'Ultra', scale: 2, maxPx: 8.3e6, msaa: 4, liquid: 'ultra', shadow: 4096, taps: 32, steps: 30, air: 40, slices: 4, bokeh: 90, mirror: 0.75, tableMirror: 0.6, back: 1, above: 1024, post: { keep: true, ao: true, dof: true, fog: true, bloom: true } }
 };
 export const ORDER = ['low', 'medium', 'high', 'ultra'];
 export function guess(gl, touch) {

@@ -2,6 +2,7 @@
 *{box-sizing:border-box;margin:0}[hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;background:#1c120b;color:var(--ink);font:15px/1.4 var(--sans);-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0;user-select:none;-webkit-user-select:none}
+#was{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity .55s ease}
 #view:focus-visible{box-shadow:inset 0 0 0 3px var(--hot)}
 #shade{position:fixed;inset:0;pointer-events:none;background:linear-gradient(rgba(20,11,6,.66),rgba(20,11,6,.30) 11%,transparent 24%,transparent 76%,rgba(20,11,6,.46))}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}

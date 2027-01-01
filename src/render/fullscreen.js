@@ -36,9 +36,10 @@ export class Pass {
     this.scene = new THREE.Scene(); this.scene.add(this.mesh); this.scene.matrixWorldAutoUpdate = false; live.add(this);
   }
   set(values) { for (const k in values) { const u = this.u[k]; if (!u) throw new Error(`${this.material.name}: no uniform ${k}`); const v = values[k]; u.value = v; } return this; }
+  /** Without a target it draws into the one that is set. */
   render(renderer, target) {
     const auto = renderer.autoClear; renderer.autoClear = false;
-    renderer.setRenderTarget(target); renderer.render(this.scene, cam); renderer.autoClear = auto;
+    if (target !== undefined) renderer.setRenderTarget(target); renderer.render(this.scene, cam); renderer.autoClear = auto;
   }
   dispose() { this.material.dispose(); live.delete(this); }
 }
@@ -55,3 +56,5 @@ export class PingPong {
   clear(renderer) { for (const t of [this.r, this.w]) { renderer.setRenderTarget(t); renderer.setClearColor(0, 0); renderer.clear(true, false, false); } }
   dispose() { this.r.dispose(); this.w.dispose(); }
 }
+/** A texture that the liquid's own WebGL layer made, for three.js to read. */
+export const borrowed = () => { const t = new THREE.ExternalTexture(); t.colorSpace = THREE.NoColorSpace; return t; };
