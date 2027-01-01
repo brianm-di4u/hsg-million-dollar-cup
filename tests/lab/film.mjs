@@ -17,6 +17,11 @@ const SCENES = {
   drop: { view: 'close', before: 'app.sim.tap(0.004, 0.006); for (let f = 0; f < 5; f++) app.sim.step();', n: 16, every: 1 },
   still: { view: 'near', n: 1, every: 600, cols: 1 },
   dip: { view: 'side', liquid: 'honey', cup: 'glass', each: 'if (f < 70) app.sim.stirTo(0.004, 0.002); else if (f === 70) app.sim.stirEnd()', n: 12, every: 20 },
+  honeystir: { view: 'near', liquid: 'honey', each: `if (f < 300) ${byHand(3.5, 0.022)} else if (f === 300) app.sim.stirEnd()`, n: 21, every: 20 },
+  dips: { view: 'near', liquid: 'honey', each: '{ const k = f % 110, n = Math.floor(f / 110), a = 2.4 * n + 0.5; if (k < 60) app.sim.stirTo(0.020 * Math.cos(a + k / 50), 0.020 * Math.sin(a + k / 50)); else if (k === 60) app.sim.stirEnd(); }', n: 22, every: 20 }, /* pressed again and again, each time elsewhere, while the finger moves on */
+  icedrop: { view: 'near', cup: 'glass', heat: 'chilled', each: 'if (f === 60) app.sim.tap(0.004, 0.006)', n: 12, every: 20 },
+  icestir: { view: 'near', cup: 'glass', heat: 'chilled', each: `if (f < 240) ${byHand(7, 0.024)} else if (f === 240) app.sim.stirEnd()`, n: 16, every: 40 },
+  melt: { view: 'near', cup: 'glass', heat: 'chilled', each: 'for (let i = 0; i < 19; i++) app.sim.step()', n: 12, every: 60 }, /* a picture every 20 seconds */
   honey: { view: 'side', liquid: 'honey', cup: 'glass', each: 'app.sim.pourAt(0.010, 0.004, f < 200)', n: 16, every: 20 },
   shot: { view: 'near', liquid: 'cream', each: 'app.sim.pourAt(0.010, 0.004, f < 300)', n: 22, every: 20 },
   steam: { view: 'hero', n: 2, every: 240, cols: 2, full: 1 },

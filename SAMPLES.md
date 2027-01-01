@@ -31,10 +31,11 @@ Cut and resampled by `art-src/sound/cut.py`. All other sound is made in `src/aud
 
 ## Methods from published work (formulas only, own code)
 
-- Ghost-fluid pressure at a free surface (Gibou, Fedkiw and others), geometric multigrid with Chebyshev smoothing, Boussinesq buoyancy, MacCormack advection
+- Ghost-fluid pressure at a free surface (Gibou, Fedkiw and others), geometric multigrid with Chebyshev smoothing, incremental pressure correction for honey (Goda 1979), with the whole stress at its free surface, Boussinesq buoyancy, MacCormack advection
 - Gravity-capillary waves and their damping (Lamb, Hydrodynamics)
 - Surface tension of coffee on new and on rested surfaces: our estimate between published bubble-pressure measurements of cold brew (65-70 mN/m at 0.1 s, about 60 at 1 s) and values near 50 for rested brewed coffee; milk and cream 42-53 mN/m at 20 C
 - How weight, thickness and surface tension change with warmth: water after Kell 1975 and Vogel; milk and cream after Bakshi and Smith 1984; honey: our fit to published viscosities between 5 and 80 C
+- The groove a rod leaves in honey: compared with our own runs of Basilisk (basilisk.fr, GPL). Only numbers from those runs were used; none of its code is in this repository
 - Coiling of a honey rope (Ribe 2004); films left on a rod that is pulled out (Landau, Levich and Derjaguin; White and Tallmadge for the thick ones)
 - Steam: fog from mixing damp and dry air with the heat it releases (Magnus' formula), vorticity confinement (Fedkiw, Stam and Jensen 2001), speeds checked against Cai and others 2021
 - Trembling of a hand (Elble and Koller 1990)

@@ -1,0 +1,14 @@
+// What sets off chop in honey? node tests/lab/chop.mjs [q=high] [secs=5]
+// Presses the rod in again and again, each time elsewhere, and lets honey drip off it (the scene `dips` of film.mjs). Every sixth of a second: roughness from cell to cell away from the wall (mm), then what is going on: d a drop has just landed and steps are halved, r the rod is in.
+// Each row leaves one thing out: fine=1 no halved steps, rounds=2 a second round, drops=0 nothing drips.
+import path from 'node:path'; import { serve, open, ROOT } from '../../tools/page.mjs';
+const o = { q: 'high', secs: 5, rows: ';fine=1;rounds=2;drops=0' }; for (const a of process.argv.slice(2)) { const m = a.match(/^(\w+)=(.+)$/); if (m) o[m[1]] = m[2]; }
+const s = await serve(o.root ? path.resolve(o.root) : ROOT), h = await open(s.url + 'index.html?q=' + o.q, { width: 640, height: 360 });
+try {
+  await h.page.waitForFunction(() => window.__game?.isIdle(), null, { timeout: 120000 }); await h.page.evaluate(() => { __game.newGame(); __game.pause(); app.stop(); __game.act('liquid', 'honey'); });
+  for (const row of o.rows.split(';')) console.log((row || 'as it is').padEnd(10), await h.page.evaluate(({ row, secs }) => { const sim = app.sim, F = sim.drink.flow, N = F.N, was = { ...F.o }, [k, v] = row.split('='); if (k && k !== 'drops') F.o[k] = +v; __game.act('fresh'); const strike = F._strike; if (k === 'drops') F._strike = () => {}; const out = []; let first = '';
+      for (let f = 0; f < 60 * secs; f++) { const q = f % 110, n = Math.floor(f / 110), a = 2.4 * n + 0.5; if (q < 60) sim.stirTo(0.020 * Math.cos(a + q / 50), 0.020 * Math.sin(a + q / 50)); else if (q === 60) sim.stirEnd(); sim.step(); if (f % 10 !== 9) continue;
+        const E = F.g.read(F.surf), e = (x, z) => E[4 * (z * N + x)]; let c = 0, r = 0, top = 0, at = ''; for (let z = 1; z < N - 1; z++) for (let x = 1; x < N - 1; x++) { const X = (x + 0.5 - N / 2) * F.h, Z = (z + 0.5 - N / 2) * F.h; if (Math.hypot(X, Z) > 0.042) continue; const d = Math.abs(e(x, z) - 0.25 * (e(x - 1, z) + e(x + 1, z) + e(x, z - 1) + e(x, z + 1))); c++; r += d * d; if (d > top) { top = d; at = `${Math.round(1000 * X)},${Math.round(1000 * Z)}`; } }
+        const rough = Math.sqrt(r / c) * F.h * 1000; out.push(rough.toFixed(2) + (F.calm > 0 ? 'd' : '') + (F.B[3] > 0 ? 'r' : '')); if (!first && rough > 0.12) first = ` | above 0.12 first at ${(f / 60).toFixed(2)} s, worst at ${at} mm, rod at ${sim.at ? Math.round(1000 * sim.at.x) + ',' + Math.round(1000 * sim.at.z) : '-'}`; }
+      F._strike = strike; Object.keys(F.o).forEach((q) => { if (!(q in was)) delete F.o[q]; }); Object.assign(F.o, was); return out.join(' ') + first; }, { row, secs: +o.secs }));
+} catch (e) { console.log('FAILED', e.message.slice(0, 900)); process.exitCode = 1; } finally { console.log([...new Set(h.logs)].filter((l) => !/GPU stall|GL Driver/.test(l)).slice(0, 4).join('\n')); await h.browser.close(); s.close(); }

@@ -1,7 +1,7 @@
 // The surface of the liquid without a graphics card: the wave filter, the step sizes of the pressure solve, and the table of exact drops.
 import { fluid } from '../src/physics/fluids.js';
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { response, strongest, targets, fit } from '../src/liquid/waves.js'; import { GRIDS, HALF, sweeps } from '../src/liquid/solver.js'; import { LIQUIDS, G } from '../src/physics/cup.js';
+import { response, strongest, targets, fit, share } from '../src/liquid/waves.js'; import { GRIDS, HALF, sweeps } from '../src/liquid/solver.js'; import { LIQUIDS, G } from '../src/physics/cup.js';
 const PI = Math.PI;
 
 for (const [grid, { N, dt }] of Object.entries(GRIDS)) test(`${grid}: waves run at the speed theory gives them, and none can grow`, () => {
@@ -13,6 +13,7 @@ for (const [grid, { N, dt }] of Object.entries(GRIDS)) test(`${grid}: waves run 
     assert.ok(off < 0.05, `${name}: waves are off by ${(off * 100).toFixed(1)}%`); assert.ok(top < -0.5, `${name}: a step of ${d} s is too long (${top.toFixed(2)})`);
   }
 });
+for (const [grid, { N, dt }] of Object.entries(GRIDS)) test(`${grid}: honey's surface pressure never overshoots`, () => { const h = 2 * HALF / N, p = LIQUIDS.honey; for (const part of [1, 2]) { const o = { h, dt: dt / part, g: G, st: p.sigma / p.rho, soft: true }, f = fit(o); for (let i = 0; i <= 40; i++) for (let j = 0; j <= i; j++) { const k = [PI * i / 40, PI * j / 40], r = f.at(...k)[0] / share(...k, o); assert.ok(r > 0.5 && r < 1.5, `${k}: ${r.toFixed(2)} of its share`); } } });
 test('the pressure solve never feeds on its own error', () => { for (const [n, a] of [[2, 1 / 3], [16, 0.02]]) { const w = sweeps(n, a); assert.equal(w.length, n); let worst = 0, grow = 0; for (let l = a; l <= 2; l += 0.002) { let e = 1; for (const o of w) { e *= 1 - o * l; grow = Math.max(grow, Math.abs(e)); } worst = Math.max(worst, Math.abs(e)); } console.log(`# ${n} sweeps leave ${worst.toFixed(3)}, at most ${grow.toFixed(2)} on the way`); assert.ok(worst < 0.6 && grow < 40, `${n} sweeps: ${worst.toFixed(2)}, ${grow.toFixed(1)}`); } });
 test('waves as wide as the cup lose their strength at the right pace', () => {
   for (const [grid, { N, dt }] of Object.entries(GRIDS)) for (const [name, nu] of [['coffee', LIQUIDS.coffee.nu], ['cold coffee', fluid('coffee', 5).nu], ['cream', LIQUIDS.cream.nu], ['honey', LIQUIDS.honey.nu]] /* every drink as it is served */) {

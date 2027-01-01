@@ -1,0 +1,17 @@
+// Where the surface dips and swells while a rod goes in, moves and comes out, against where the rod is: node tests/lab/dent.mjs [root=<folder>] [liquid=honey] [scene ...]
+// Every line: time, where the rod breaks the surface, where its lower end is, then the lowest and the highest place (mm from the middle; height in mm), 4 mm from the rod and 5 mm from the wall at least, and the same from the coarse flow alone.
+import path from 'node:path'; import { serve, open, ROOT } from '../../tools/page.mjs';
+const SCENES = {
+  dip: { n: 200, every: 6, from: 20, each: 'if (f < 110) app.sim.stirTo(0.020, 0.014); else if (f === 110) app.sim.stirEnd();' },
+  drag: { n: 90, every: 4, from: 20, each: 'if (f < 60) app.sim.stirTo(0.022 * Math.cos(0.5 + f / 17), 0.022 * Math.sin(0.5 + f / 17)); else if (f === 60) app.sim.stirEnd();' }
+};
+const o = { q: 'high', liquid: 'honey' }, list = []; for (const a of process.argv.slice(2)) { const m = a.match(/^(\w+)=(.+)$/); if (m) o[m[1]] = m[2]; else list.push(a); }
+const s = await serve(o.root ? path.resolve(o.root) : ROOT), h = await open(s.url + 'index.html?q=' + o.q, { width: 640, height: 360 });
+try {
+  await h.page.waitForFunction(() => window.__game?.isIdle(), null, { timeout: 120000 }); await h.page.evaluate(() => { __game.newGame(); __game.pause(); app.stop(); });
+  for (const name of list.length ? list : Object.keys(SCENES)) { const rows = await h.page.evaluate(async ({ x, liquid }) => { const ch = new MessageChannel(), breathe = () => new Promise((ok) => { ch.port1.onmessage = ok; ch.port2.postMessage(0); }); __game.act('liquid', liquid); __game.act('heat', 'hot'); __game.act('fresh'); const sim = app.sim, D = sim.drink, gl = D.g.gl, each = new Function('f', x.each), out = [], W = D.map.w || D.map.width || 512, px = new Float32Array(W * W * 4);
+      for (let i = 0; i < 30; i++) { sim.step(); app.stage.frame(1 / 60, false); await breathe(); }
+      const ends = (at, low, high) => { const p = sim.at, c = p && sim.rod.in > 0.4 ? [p.x, p.z] : null; let a = [1e9], b = [-1e9]; for (let z = -0.047; z <= 0.047; z += 0.0008) for (let q = -0.047; q <= 0.047; q += 0.0008) { if (Math.hypot(q, z) > 0.047 || (c && Math.hypot(q - c[0], z - c[1]) < 0.004)) continue; const v = at(q, z); if (v < a[0]) a = [v, q, z]; if (v > b[0]) b = [v, q, z]; } const t = (v) => `${v[0].toFixed(2)} at ${(v[1] * 1000).toFixed(0)},${(v[2] * 1000).toFixed(0)}`; return `low ${t(a)}  high ${t(b)}`; };
+      for (let f = 0; f < x.n; f++) { each(f); sim.step(); app.stage.frame(1 / 60, false); await breathe(); if (f < x.from || f % x.every) continue; px.set(D.g.read(D.map)); const half = 1.03 * 0.053, sp = [0, 0, 0, 0], p = sim.at, mm = (v) => (1000 * v).toFixed(0);
+        out.push(`${(f / 60).toFixed(2)} in ${sim.rod.in.toFixed(2)} ${p ? `rod ${mm(p.x)},${mm(p.z)} tip ${mm(p.tip[0])},${mm(p.tip[2])} y ${mm(p.tip[1] - sim.level)}` : ''} | drawn ${ends((q, z) => px[4 * (Math.floor((z / (2 * half) + 0.5) * W) * W + Math.floor((q / (2 * half) + 0.5) * W))])} | flow ${ends((q, z) => 1000 * D.sample(q, z, sp)[2])} | heaps ${(sim.heaps || [sim.heap]).filter((a) => a.h > 1e-4).map((a) => `${(1000 * a.h).toFixed(1)} at ${mm(a.x)},${mm(a.z)}`).join(' ')}`); } return [`map ${W} error ${gl.getError()}`, ...out]; }, { x: SCENES[name], liquid: o.liquid }); console.log(name + '\n  ' + rows.join('\n  ')); }
+} catch (e) { console.log('FAILED', e.message.slice(0, 900)); process.exitCode = 1; } finally { console.log([...new Set(h.logs)].slice(0, 4).join('\n')); await h.browser.close(); s.close(); }
